@@ -2,7 +2,9 @@ import { LLMAdapter, LLMConfig } from "../types/llm";
 import { OpenAIAdapter } from "./openai-adapter";
 import { AnthropicAdapter } from "./anthropic-adapter";
 import { GeminiAdapter } from "./gemini-adapter";
+import { SubscriptionAdapter } from "./subscription-adapter";
 import { normalizeProvider } from "../types/config";
+import { isSubscriptionProvider } from "../types/subscription";
 
 /**
  * LLM Adapter Factory
@@ -15,6 +17,7 @@ export class LLMAdapterFactory {
    * @returns LLM adapter instance
    */
   public static getAdapter(config: LLMConfig): LLMAdapter {
+    if (isSubscriptionProvider(config.provider)) return new SubscriptionAdapter(config);
     if (!["openai", "anthropic", "gemini", "google"].includes(config.provider)) {
       throw new Error(`Unsupported LLM provider: ${config.provider}`);
     }
@@ -51,7 +54,7 @@ export class LLMAdapterFactory {
     return [
       { id: "openai", name: "OpenAI", requiresApiKey: true },
       { id: "anthropic", name: "Anthropic", requiresApiKey: true },
-      { id: "gemini", name: "Google Gemini", requiresApiKey: true },
+      { id: "gemini", name: "Google", requiresApiKey: true },
       // Add more adapter types here
     ];
   }

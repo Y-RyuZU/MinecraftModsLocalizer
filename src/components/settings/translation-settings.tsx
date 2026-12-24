@@ -3,19 +3,20 @@
 import {useState} from "react";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
-import {Card, CardHeader, CardTitle, CardContent} from "@/components/ui/card";
+import {Textarea} from "@/components/ui/textarea";
 import {Switch} from "@/components/ui/switch";
-import {AppConfig} from "@/lib/types/config";
+import {AppConfig, DEFAULT_API_CONFIG} from "@/lib/types/config";
 import {useAppTranslation} from "@/lib/i18n";
-import {SupportedLanguage} from "@/lib/types/llm";
+import {DEFAULT_SYSTEM_PROMPT, DEFAULT_USER_PROMPT, SupportedLanguage} from "@/lib/types/llm";
 import {TargetLanguageDialog} from "./target-language-dialog";
 
 interface TranslationSettingsProps {
     config: AppConfig;
     setConfig: (config: AppConfig) => void;
+    onReset: () => void;
 }
 
-export function TranslationSettings({config, setConfig}: TranslationSettingsProps) {
+export function TranslationSettings({config, setConfig, onReset}: TranslationSettingsProps) {
     const {t} = useAppTranslation();
     const [dialogOpen, setDialogOpen] = useState(false);
 
@@ -37,29 +38,51 @@ export function TranslationSettings({config, setConfig}: TranslationSettingsProp
             setConfig({...config});
         }
     };
-
+    const updateLLM = (patch: Partial<AppConfig["llm"]>) => setConfig({...config, llm: {...config.llm, ...patch}});
 
     return (
-        <Card className="mb-6">
-            <CardHeader>
-                <CardTitle>{t('settings.translationSettings')}</CardTitle>
-            </CardHeader>
-            <CardContent>
-                <div className="space-y-6">
-                    {/* Target Language Settings */}
-                    <div className="space-y-2">
-                        <div className="flex items-center space-x-2">
-                            <Button
-                                variant="outline"
-                                onClick={() => setDialogOpen(true)}
-                            >
-                                {t('settings.manageTargetLanguage')}
-                            </Button>
+        <div className="space-y-6">
+                    {/* Skip Existing Translations Setting */}
+                    <div className="flex items-center justify-between ">
+                        <div className="space-y-0.5">
+                            <label className="text-sm font-medium">{t('settings.skipExistingTranslations.title')}</label>
+                            <p className="text-xs text-muted-foreground">
+                                {t('settings.skipExistingTranslations.hint')}
+                            </p>
                         </div>
+                        <Switch
+                            checked={config.translation.skipExistingTranslations ?? true}
+                            onCheckedChange={(checked) => {
+                                setConfig({
+                                    ...config,
+                                    translation: {
+                                        ...config.translation,
+                                        skipExistingTranslations: checked
+                                    }
+                                });
+                            }}
+                        />
                     </div>
 
+                        <div className="space-y-2">
+                            <label className="text-sm font-medium">{t('settings.resourcePackName')}</label>
+                            <Input
+                                value={config.translation.resourcePackName || "MinecraftModsLocalizer"}
+                                onChange={(e) => {
+                                    config.translation.resourcePackName = e.target.value;
+                                    setConfig({...config});
+                                }}
+                                placeholder="MinecraftModsLocalizer"
+                            />
+                        </div>
+
+            <Button variant="outline" onClick={() => setDialogOpen(true)}>{t('settings.manageTargetLanguage')}</Button>
+
+            <details className="rounded-lg border">
+                <summary className="cursor-pointer px-4 py-3 text-sm font-medium">{t('settings.advanced')}</summary>
+                <div className="space-y-6 border-t p-4">
                     {/* Token-Based Chunking Settings */}
-                    <div className="space-y-4 p-4 border rounded-lg bg-muted/50 transition-colors duration-200 hover:bg-muted/70">
+                    <div className="space-y-4 p-4 border rounded-lg">
                         <h3 className="text-sm font-semibold">{t('settings.tokenBasedChunking.title')}</h3>
                         <div className="space-y-3">
                             <div className="flex items-center justify-between">
@@ -133,42 +156,7 @@ export function TranslationSettings({config, setConfig}: TranslationSettingsProp
                         </div>
                     </div>
 
-                    {/* Skip Existing Translations Setting */}
-                    <div className="flex items-center justify-between p-4 border rounded-lg">
-                        <div className="space-y-0.5">
-                            <label className="text-sm font-medium">{t('settings.skipExistingTranslations.title')}</label>
-                            <p className="text-xs text-muted-foreground">
-                                {t('settings.skipExistingTranslations.hint')}
-                            </p>
-                        </div>
-                        <Switch
-                            checked={config.translation.skipExistingTranslations ?? true}
-                            onCheckedChange={(checked) => {
-                                setConfig({
-                                    ...config,
-                                    translation: {
-                                        ...config.translation,
-                                        skipExistingTranslations: checked
-                                    }
-                                });
-                            }}
-                        />
-                    </div>
-
-                    {/* Other Translation Settings */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div className="space-y-2">
-                            <label className="text-sm font-medium">{t('settings.resourcePackName')}</label>
-                            <Input
-                                value={config.translation.resourcePackName || "MinecraftModsLocalizer"}
-                                onChange={(e) => {
-                                    config.translation.resourcePackName = e.target.value;
-                                    setConfig({...config});
-                                }}
-                                placeholder="MinecraftModsLocalizer"
-                            />
-                        </div>
-
+                    <div className="grid gap-4 sm:grid-cols-2">
                         <div className="space-y-2">
                             <label className="text-sm font-medium">{t('settings.modChunkSize')}</label>
                             <Input
@@ -207,9 +195,45 @@ export function TranslationSettings({config, setConfig}: TranslationSettingsProp
                                 placeholder="1"
                             />
                         </div>
+          <div className="space-y-2">
+            <label className="text-sm font-medium">{t("settings.maxRetries")}</label>
+            <Input
+              type="number"
+              value={config.llm.maxRetries ?? DEFAULT_API_CONFIG.maxRetries}
+              onChange={(event) => updateLLM({ maxRetries: Number.parseInt(event.target.value, 10) || 0 })}
+              placeholder={DEFAULT_API_CONFIG.maxRetries.toString()}
+              min="0"
+            />
+          </div>
+
+          <div className="space-y-2 sm:col-span-2">
+            <label className="text-sm font-medium">{t("settings.systemPrompt") || "System Prompt"}</label>
+            <Textarea
+              value={config.llm.systemPrompt || DEFAULT_SYSTEM_PROMPT}
+              onChange={(event) => updateLLM({ systemPrompt: event.target.value })}
+              placeholder={t("settings.systemPromptPlaceholder") || "Enter system prompt..."}
+              rows={6}
+              className="resize-vertical"
+            />
+          </div>
+
+          <div className="space-y-2 sm:col-span-2">
+            <label className="text-sm font-medium">{t("settings.userPrompt") || "User Prompt Template"}</label>
+            <Textarea
+              value={config.llm.userPrompt || DEFAULT_USER_PROMPT}
+              onChange={(event) => updateLLM({ userPrompt: event.target.value })}
+              placeholder={t("settings.userPromptPlaceholder") || "Enter user prompt template..."}
+              rows={4}
+              className="resize-vertical"
+            />
+            <p className="text-xs text-muted-foreground">
+              {t('settings.availableVariables', { language: '{language}', line_count: '{line_count}', content: '{content}' })}
+            </p>
+          </div>
                     </div>
+                    <Button variant="outline" onClick={onReset}>{t('settings.resetToDefaults')}</Button>
                 </div>
-            </CardContent>
+            </details>
 
             <TargetLanguageDialog
                 open={dialogOpen}
@@ -218,6 +242,6 @@ export function TranslationSettings({config, setConfig}: TranslationSettingsProp
                 onAddLanguage={handleAddLanguage}
                 onRemoveLanguage={handleRemoveLanguage}
             />
-        </Card>
+        </div>
     );
 }

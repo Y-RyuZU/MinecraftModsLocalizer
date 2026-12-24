@@ -42,7 +42,14 @@ chrono = "0.4"
 dirs = "5.0"
 rfd = "0.12"
 toml = "=0.8.20"
+base64 = "0.22"
+jsonwebtoken = "9"
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "json", "form"] }
+ring = "0.17"
+sha2 = "0.10"
+tempfile = "3.0"
+tokio = { version = "1", features = ["net", "io-util", "time", "sync", "macros", "process"] }
+uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
-tempfile = "3.0"
 tokio = { version = "1.0", features = ["full"] }

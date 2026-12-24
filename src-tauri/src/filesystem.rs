@@ -1,7 +1,8 @@
 use log::{debug, error, info};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::path::Path;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use tauri_plugin_opener::OpenerExt;
 use thiserror::Error;
 use walkdir::WalkDir;
@@ -438,8 +439,11 @@ pub async fn create_resource_pack(
 ) -> std::result::Result<String, String> {
   info!("Creating resource pack {} for {} in {}", name, language, dir);
 
-  let minecraft_version = find_minecraft_version(Path::new(dir));
-  let pack_manifest = resource_pack_manifest(language, minecraft_version.as_deref())?;
+  let pack_format = find_minecraft_version(Path::new(dir))
+    .and_then(|version| pack_format_before_ranges(&version))
+    .or_else(|| most_common_pack_format(Path::new(dir)))
+    .unwrap_or(LAST_SINGLE_FORMAT);
+  let pack_manifest = resource_pack_manifest(language, pack_format);
 
   let dir_path = Path::new(dir);
   if !dir_path.exists() || !dir_path.is_dir() {
@@ -594,66 +598,112 @@ pub async fn open_external_url(app_handle: tauri::AppHandle, url: &str) -> std::
   }
 }
 
-fn find_minecraft_version(directory: &Path) -> Option<String> {
-  for ancestor in directory.ancestors() {
-    let manifest_path = ancestor.join("mmc-pack.json");
-    let Ok(manifest) = std::fs::read_to_string(manifest_path) else {
-      continue;
-    };
-    let Ok(manifest): std::result::Result<Value, _> = serde_json::from_str(&manifest) else {
-      continue;
-    };
-    let Some(components) = manifest.get("components").and_then(Value::as_array) else {
-      continue;
-    };
-    if let Some(version) = components.iter().find_map(|component| {
-      (component.get("uid").and_then(Value::as_str) == Some("net.minecraft"))
-        .then(|| component.get("version").and_then(Value::as_str))
-        .flatten()
-    }) {
-      return Some(version.to_string());
-    }
-  }
-  None
+fn read_json(path: PathBuf) -> Option<Value> {
+  serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
 
-fn resource_pack_manifest(language: &str, minecraft_version: Option<&str>) -> Result<Value, String> {
-  let description = format!("Translated resources for {}", language);
-  let Some(version) = minecraft_version else {
-    return Ok(json!({"pack": {"description": description, "pack_format": 34}}));
+/// The Minecraft version of the instance that holds this directory, from its launcher or its last start.
+fn find_minecraft_version(directory: &Path) -> Option<String> {
+  let from_launcher = directory.ancestors().find_map(|dir| {
+    // Prism Launcher and MultiMC
+    let prism = read_json(dir.join("mmc-pack.json")).and_then(|manifest| {
+      let component = manifest["components"]
+        .as_array()?
+        .iter()
+        .find(|component| component["uid"] == "net.minecraft")?;
+      Some(component["version"].as_str()?.to_owned())
+    });
+    prism.or_else(|| {
+      let curseforge = read_json(dir.join("minecraftinstance.json"))?;
+      Some(curseforge["gameVersion"].as_str()?.to_owned())
+    })
+  });
+  from_launcher.or_else(|| {
+    // Every other launcher: the game and its mod loader name the version when they start.
+    let log = std::fs::File::open(directory.parent()?.join("logs/latest.log")).ok()?;
+    let mut start = Vec::new();
+    log.take(256 * 1024).read_to_end(&mut start).ok()?;
+    let start = String::from_utf8_lossy(&start);
+    ["--fml.mcVersion, ", "Loading Minecraft ", " for Minecraft "]
+      .iter()
+      .find_map(|marker| {
+        let version: String = start
+          .split_once(marker)?
+          .1
+          .chars()
+          .take_while(|character| character.is_ascii_digit() || *character == '.')
+          .collect();
+        (!version.is_empty()).then_some(version)
+      })
+  })
+}
+
+/// Since Minecraft 1.20.2 (format 18) a pack can declare a range of formats, up to 64 in the old notation.
+const LAST_SINGLE_FORMAT: u64 = 64;
+
+/// The pack format of a Minecraft release. Releases since 1.20.2 read the range instead,
+/// so this list is complete and needs no entry for new versions.
+fn pack_format_before_ranges(version: &str) -> Option<u64> {
+  let mut parts = version.split('.').map(|part| part.parse::<u64>().ok());
+  let (major, minor) = (parts.next()??, parts.next()??);
+  let patch = match parts.next() {
+    Some(patch) => patch?,
+    None => 0,
   };
-  let legacy_format = match version {
-    "1.8" => Some(1),
-    "1.12.2" => Some(3),
-    "1.18.2" => Some(8),
-    "1.20.1" => Some(15),
-    "1.21.1" => Some(34),
-    "1.21.4" => Some(46),
-    "1.21.5" => Some(55),
-    "1.21.6" => Some(63),
-    "1.21.7" | "1.21.8" => Some(64),
-    _ => None,
-  };
-  if let Some(pack_format) = legacy_format {
-    return Ok(json!({"pack": {"description": description, "pack_format": pack_format}}));
+  Some(match (major, minor, patch) {
+    (1, ..=8, _) => 1,
+    (1, 9..=10, _) => 2,
+    (1, 11..=12, _) => 3,
+    (1, 13..=14, _) => 4,
+    (1, 15, _) | (1, 16, ..=1) => 5,
+    (1, 16, _) => 6,
+    (1, 17, _) => 7,
+    (1, 18, _) => 8,
+    (1, 19, ..=2) => 9,
+    (1, 19, 3) => 12,
+    (1, 19, _) => 13,
+    (1, 20, ..=1) => 15,
+    _ => LAST_SINGLE_FORMAT,
+  })
+}
+
+/// Without a known version, follow what most of the installed mods and packs declare.
+fn most_common_pack_format(resourcepacks: &Path) -> Option<u64> {
+  let mods = resourcepacks.parent()?.join("mods");
+  let mut counts = std::collections::BTreeMap::<u64, usize>::new();
+  for entry in [mods.as_path(), resourcepacks]
+    .into_iter()
+    .filter_map(|dir| std::fs::read_dir(dir).ok())
+    .flatten()
+    .flatten()
+  {
+    let format = std::fs::File::open(entry.path()).ok().and_then(|file| {
+      let mut archive = zip::ZipArchive::new(std::io::BufReader::new(file)).ok()?;
+      let manifest: Value = serde_json::from_reader(archive.by_name("pack.mcmeta").ok()?).ok()?;
+      manifest["pack"]["pack_format"].as_u64()
+    });
+    if let Some(format) = format {
+      *counts.entry(format.min(LAST_SINGLE_FORMAT)).or_default() += 1;
+    }
   }
-  let modern_format = match version {
-    "1.21.9" => Some(69),
-    "1.21.11" => Some(75),
-    _ => None,
-  };
-  if let Some(format) = modern_format {
-    return Ok(json!({
-        "pack": {
-            "description": description,
-            "min_format": [format, 0],
-            "max_format": [format, 0]
-        }
-    }));
-  }
-  Err(format!(
-    "Minecraft {version} is not yet supported for resource pack metadata"
-  ))
+  // Mods often keep an old number, so prefer the newer one when two are equally common.
+  counts
+    .into_iter()
+    .max_by_key(|(_, count)| *count)
+    .map(|(format, _)| format)
+}
+
+/// Language files have the same layout in every version, so the pack declares support for all of them,
+/// including versions that do not exist yet. Each generation of the game reads the field it knows:
+/// `pack_format` before 1.20.2, `supported_formats` before 1.21.9, and the last two since then.
+fn resource_pack_manifest(language: &str, pack_format: u64) -> Value {
+  json!({ "pack": {
+    "description": format!("Translated resources for {language}"),
+    "pack_format": pack_format,
+    "supported_formats": [1, LAST_SINGLE_FORMAT],
+    "min_format": 1,
+    "max_format": 9999,
+  } })
 }
 
 fn serialize_legacy_lang(content: &HashMap<String, String>) -> String {
@@ -916,7 +966,8 @@ mod quest_scan_tests {
 mod output_format_tests {
   use super::{
     backup_existing_locale, find_minecraft_version, merge_json_language_content, merge_language_content,
-    parse_legacy_lang, resource_pack_manifest, serialize_legacy_lang,
+    most_common_pack_format, pack_format_before_ranges, parse_legacy_lang, resource_pack_manifest,
+    serialize_legacy_lang,
   };
   use serde_json::Value;
   use std::collections::HashMap;
@@ -1005,29 +1056,84 @@ mod output_format_tests {
   }
 
   #[test]
-  fn emits_resource_pack_metadata_for_the_installed_instance_version() {
+  fn emits_resource_pack_metadata_for_every_minecraft_version() {
     for (version, format) in [
+      ("1.7.10", 1),
       ("1.8", 1),
+      ("1.10.2", 2),
       ("1.12.2", 3),
+      ("1.14.4", 4),
+      ("1.16.1", 5),
+      ("1.16.5", 6),
+      ("1.17.1", 7),
       ("1.18.2", 8),
+      ("1.19.2", 9),
+      ("1.19.3", 12),
+      ("1.19.4", 13),
+      ("1.20", 15),
       ("1.20.1", 15),
-      ("1.21.1", 34),
-      ("1.21.4", 46),
-      ("1.21.5", 55),
-      ("1.21.8", 64),
+      ("1.20.4", 64),
+      ("1.21.11", 64),
+      ("26.3", 64),
+      ("99.1", 64),
     ] {
-      assert_eq!(
-        resource_pack_manifest("ja_jp", Some(version)).unwrap()["pack"]["pack_format"],
-        format
-      );
+      assert_eq!(pack_format_before_ranges(version), Some(format), "{version}");
     }
-    for (version, format) in [("1.21.9", 69), ("1.21.11", 75)] {
-      let current = resource_pack_manifest("ja_jp", Some(version)).unwrap();
-      assert_eq!(current["pack"]["min_format"], serde_json::json!([format, 0]));
-      assert_eq!(current["pack"]["max_format"], serde_json::json!([format, 0]));
-      assert!(current["pack"].get("pack_format").is_none());
+    assert_eq!(pack_format_before_ranges("25w31a"), None);
+
+    let pack = &resource_pack_manifest("ja_jp", 15)["pack"];
+    assert_eq!(pack["pack_format"], 15);
+    assert_eq!(pack["supported_formats"], serde_json::json!([1, 64]));
+    assert_eq!((&pack["min_format"], &pack["max_format"]), (&1.into(), &9999.into()));
+  }
+
+  #[test]
+  fn finds_the_version_without_prism() {
+    let root = tempfile::tempdir().unwrap();
+    let game = root.path().join("game");
+    let packs = game.join("resourcepacks");
+    fs::create_dir_all(&packs).unwrap();
+    fs::create_dir_all(game.join("logs")).unwrap();
+    assert_eq!(find_minecraft_version(&packs), None);
+    for (line, version) in [
+      (
+        "[main/INFO]: Loading Minecraft 1.18.2 with Fabric Loader 0.16.3",
+        "1.18.2",
+      ),
+      (
+        "Forge Mod Loader version 14.23.5.2859 for Minecraft 1.12.2 loading",
+        "1.12.2",
+      ),
+      (
+        "args [--version, forge-47.4.0, --fml.mcVersion, 1.20.1, --fml.mcpVersion, 2023]",
+        "1.20.1",
+      ),
+    ] {
+      fs::write(game.join("logs/latest.log"), line).unwrap();
+      assert_eq!(find_minecraft_version(&packs).as_deref(), Some(version));
     }
-    assert!(resource_pack_manifest("ja_jp", Some("1.21.10")).is_err());
+    fs::write(game.join("minecraftinstance.json"), r#"{"gameVersion":"1.19.2"}"#).unwrap();
+    assert_eq!(find_minecraft_version(&packs).as_deref(), Some("1.19.2"));
+  }
+
+  #[test]
+  fn follows_the_installed_mods_when_the_version_is_unknown() {
+    use std::io::Write;
+    let game = tempfile::tempdir().unwrap();
+    let packs = game.path().join("resourcepacks");
+    let mods = game.path().join("mods");
+    fs::create_dir_all(&packs).unwrap();
+    fs::create_dir_all(&mods).unwrap();
+    assert_eq!(most_common_pack_format(&packs), None);
+    for (index, format) in [6, 9, 9, 15, 15, 97].iter().enumerate() {
+      let mut jar = zip::ZipWriter::new(fs::File::create(mods.join(format!("{index}.jar"))).unwrap());
+      jar
+        .start_file("pack.mcmeta", zip::write::FileOptions::default())
+        .unwrap();
+      write!(jar, r#"{{"pack":{{"pack_format":{format}}}}}"#).unwrap();
+      jar.finish().unwrap();
+    }
+    assert_eq!(most_common_pack_format(&packs), Some(15));
   }
 
   #[test]

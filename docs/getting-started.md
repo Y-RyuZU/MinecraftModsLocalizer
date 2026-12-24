@@ -1,34 +1,58 @@
-# Translate quests in 3 steps
+# How to use
 
-[Download](https://github.com/Y-RyuZU/MinecraftModsLocalizer/releases/latest) · [日本語](ja/getting-started.md)
+[Download](https://github.com/Y-RyuZU/MinecraftModsLocalizer/releases/latest) · [Troubleshooting](translation-help.md) · [日本語](ja/getting-started.md)
 
-The screenshots show ATM10 SKY being translated into Japanese.
+Translate with the ChatGPT, Gemini or Claude plan you already have. You do not need an API key.
+The four steps below are the ones shown at the top of the app.
 
-## 1. Set up your API key
+## 1. Choose a folder
 
-Open the gear button → **LLM Settings**. Choose your provider, API key, and model, then **Save Settings**.
-[Get an API key](api-key-setup.md) if you need one. Your provider charges for API usage.
+Click **Choose folder** and pick your Minecraft folder, the one that contains `mods` and `config`. The list appears by itself.
 
-![Provider, API key, and model settings (Japanese interface)](assets/v3-tutorial-settings-ja.jpg)
+| Launcher | Where the folder is |
+| --- | --- |
+| Prism Launcher | Right-click the instance → **Folder** → `minecraft` inside it |
+| CurseForge | **⋮** on the profile → **Open Folder** |
+| Official launcher | `%APPDATA%\.minecraft` |
 
-## 2. Select quests and translate
+## 2. Choose what to translate
 
-Open **Quests → Select Profile** and choose your modpack's game folder (the one containing `mods` and `config`).
-Choose the target language, **Scan**, check the files you want, and click **Translate**.
+Pick a kind of content in the tabs and check what you want. Try one or two items first.
 
-![ATM10 SKY quests selected for translation (Japanese interface)](assets/v3-tutorial-quests-ja.jpg)
+![The mod list, with the mods to translate checked](assets/v3-mods-light-en.png)
 
-Choose **Standard API** for a quick result or **Batch** for a lower-cost bulk translation, then start. Batch may take up to 24 hours.
+Items marked **Translated** are skipped, so you never spend your allowance twice on the same thing. To redo one, check **Translate again**.
 
-## 3. Read in Minecraft
+## 3. Translate
 
-When translation finishes, launch Minecraft, set the game language to your target language, and open the same quest.
-Restart the game if it was already running.
+Click **Translate**. The first time, you connect an AI: click **Sign in in your browser**, sign in to ChatGPT and allow access. The app then moves on by itself.
+
+To use Gemini or Claude, choose it under **Settings → AI for translation**.
+
+![Choosing which AI to use](assets/v3-ai-en.png)
+
+| AI | What you need |
+| --- | --- |
+| **OpenAI (ChatGPT)** — recommended | A ChatGPT account |
+| **Google (Gemini)** | A personal Google account. Uses the official Antigravity app, which MML can install for you |
+| **Anthropic (Claude)** | A paid Claude plan. Uses the official Claude Code app, which MML can install for you |
+
+Translation uses the allowance of your own plan. When it runs out, translation stops; MML never moves you to paid usage by itself.
+
+## 4. Check it in the game
+
+**Mod** translations are saved as a resource pack.
+
+1. Launch Minecraft and open **Options → Resource Packs**.
+2. Enable **MinecraftModsLocalizer**.
+3. Set the game to the language you translated into.
+
+**Quests** and **guidebooks** are ready to read after you restart the game.
 
 <img src="assets/v3-tutorial-result-ja.png" alt="ATM10 SKY's Sieves and Meshes quest translated into Japanese" width="540">
 
 ---
 
-**Want item names and descriptions too?** Repeat in **Mods**, then enable the generated resource pack in Minecraft. Use **Guidebooks** for supported in-game books.
+Quest files may be changed in place, so back up your instance before translating them.
 
-[Resume Batch or troubleshoot](translation-help.md) · [Get an API key](api-key-setup.md)
+[Translation not showing?](translation-help.md) · [Using an API key instead](api-key-setup.md)

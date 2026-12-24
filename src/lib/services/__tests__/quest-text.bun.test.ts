@@ -16,7 +16,9 @@ import {
   getDirectQuestBackupPath,
   getQuestOutputPath,
   getQuestSourceCacheKey,
-  isDirectQuestSource
+  isDirectQuestSource,
+  createDirectQuestMarker,
+  resolveDirectQuest
 } from "../quest-text";
 import { type QuestTextBundle } from "../quest-text";
 
@@ -296,7 +298,7 @@ describe("quest translation output paths", () => {
       { id: "ftb", path: "C:\\ATM10\\config\\ftbquests\\quests\\lang\\en_us\\chapter.snbt" }
     ];
     const existingOutput = "C:\\ATM10\\config\\ftbquests\\quests\\lang\\ja_jp\\chapter.snbt";
-    const translated = await filterExistingQuestTranslations(targets, "ja_jp", async (outputPath) => outputPath === existingOutput);
+    const translated = await filterExistingQuestTranslations(targets, "ja_jp", async (path) => getQuestOutputPath(path, "ja_jp") === existingOutput);
 
     expect(translated).toEqual([targets[0]]);
   });
@@ -308,10 +310,27 @@ describe("quest translation output paths", () => {
     expect(await filterExistingQuestTranslations([{ ...target, forceTranslationLanguage: undefined }], "ja_jp", async () => true)).toEqual([]);
   });
 
-  test("does not mistake the original inline quest file for an existing locale output", async () => {
-    const target = { id: "legacy", path: "C:\\ATM9\\config\\ftbquests\\quests\\chapters\\main.snbt" };
-    const translated = await filterExistingQuestTranslations([target], "ja_jp", async () => true);
-    expect(translated).toEqual([target]);
+  test("tells quests translated in place from originals and from updated modpacks", () => {
+    const path = "C:/Pack/config/betterquesting/DefaultQuests.lang";
+    const lang = (...values: string[]) => values.map((value, index) => `quest.${index}=${value}`).join("\n");
+    const original = lang("First steps", "Get some wood", "Build a house");
+    const translated = lang("最初の一歩", "木を集める", "家を建てる");
+    const marker = createDirectQuestMarker("ja-JP", translated);
+    expect(resolveDirectQuest(path, original)).toEqual({ source: original });
+    expect(resolveDirectQuest(path, original, original, marker)).toEqual({ source: original });
+    expect(resolveDirectQuest(path, translated, original, marker)).toEqual({ source: original, language: "ja_jp" });
+    // Translated by an older release, which wrote no marker.
+    expect(resolveDirectQuest(path, translated, original)).toEqual({ source: original, language: undefined });
+    // A correction by hand is still a translation.
+    const edited = translated.replace("木を", "原木を");
+    expect(resolveDirectQuest(path, edited, original, marker)).toEqual({ source: original, language: "ja_jp" });
+    // The modpack was updated: the old backup must not come back.
+    const updated = lang("First steps", "Get some wood", "Build a house", "Visit the Nether");
+    expect(resolveDirectQuest(path, updated, original, marker)).toEqual({ source: updated, updated: true });
+    // Names that stay the same do not make a translation look like an original.
+    const names = lang("Create", "Mekanism", "Build a house");
+    const kept = lang("Create", "Mekanism", "家を建てる");
+    expect(resolveDirectQuest(path, kept, names, createDirectQuestMarker("ja_jp", kept))).toEqual({ source: names, language: "ja_jp" });
   });
 });
 

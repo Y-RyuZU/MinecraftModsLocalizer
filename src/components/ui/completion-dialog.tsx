@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import React, { useState } from 'react';
+import { VerticalStepper } from './stepper';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from './dialog';
 import { Button } from './button';
 import { Input } from './input';
@@ -14,6 +15,8 @@ interface CompletionDialogProps {
   onOpenChange: (open: boolean) => void;
   results: TranslationResult[];
   hasError: boolean;
+  planError?: string | null;
+  onManagePlan?: () => void;
   totalItems?: number;
   completedItems?: number;
   translationType: string;
@@ -26,6 +29,8 @@ export function CompletionDialog({
   onOpenChange,
   results,
   hasError,
+  planError,
+  onManagePlan,
   translationType,
   onViewLogs,
   onFinalize
@@ -39,6 +44,8 @@ export function CompletionDialog({
   const failedResults = results.filter(r => !r.success);
   const successCount = successfulResults.length;
   const failureCount = failedResults.length;
+  const resourcePackPath = translationType === "mods" ? successfulResults[0]?.outputPath : undefined;
+  const resourcePackName = resourcePackPath?.split(/[/\\\\]/).filter(Boolean).at(-1);
 
   // Filter results for search
   const filteredResults = results.filter(result => 
@@ -55,17 +62,17 @@ export function CompletionDialog({
   };
 
   const getStatusIcon = () => {
-    if (failureCount > 0 && successCount === 0) {
-      return <XCircle className="h-12 w-12 text-red-500" />;
+    if ((hasError || failureCount > 0) && successCount === 0) {
+      return <XCircle className="size-7 text-destructive" />;
     } else if (failureCount > 0 && successCount > 0) {
-      return <AlertTriangle className="h-12 w-12 text-yellow-500" />;
+      return <AlertTriangle className="size-7 text-amber-600 dark:text-amber-400" />;
     } else {
-      return <CheckCircle className="h-12 w-12 text-green-500" />;
+      return <CheckCircle className="size-7 text-primary" />;
     }
   };
 
   const getStatusTitle = () => {
-    if (failureCount > 0 && successCount === 0) {
+    if ((hasError || failureCount > 0) && successCount === 0) {
       return t('completion.failed');
     } else if (failureCount > 0 && successCount > 0) {
       return t('completion.partiallyCompleted');
@@ -78,7 +85,7 @@ export function CompletionDialog({
     // Translate the type name
     const translatedType = t(`tabs.${translationType === 'custom-files' ? 'customFiles' : translationType}`);
     
-    if (failureCount > 0 && successCount === 0) {
+    if ((hasError || failureCount > 0) && successCount === 0) {
       return t('completion.failedMessage', { type: translatedType });
     } else if (failureCount > 0 && successCount > 0) {
       return t('completion.partialMessage', {
@@ -96,7 +103,7 @@ export function CompletionDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[900px] 2xl:max-w-[1400px] max-h-[80vh] 2xl:max-h-[85vh] overflow-y-auto pr-12">
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-3">
             {getStatusIcon()}
@@ -105,42 +112,40 @@ export function CompletionDialog({
         </DialogHeader>
         
         <div className="py-4 space-y-4">
-          <p className="text-center text-lg">
+          <p>
             {getStatusMessage()}
           </p>
-          
-          {/* Success/Failure Count Display */}
-          <div className="flex flex-wrap justify-center gap-4 sm:gap-6 py-4 border-y bg-muted/20 rounded-lg">
-            <div className="flex items-center gap-2 min-w-fit">
-              <CheckCircle className="h-5 w-5 text-green-500" />
-              <span className="text-sm font-medium">
-                {t('completion.successful', 'Successful')}: 
-                <span className="ml-1 text-green-700 dark:text-green-400 font-bold">{successCount}</span>
-              </span>
+          {planError && (
+            <div role="alert" className="space-y-2 rounded border p-3 text-sm">
+              <p>{t({
+                chatgpt_usage_limit: "plan.limit", chatgpt_reconnect: "plan.reconnect", chatgpt_permission: "plan.reconnect",
+                agent_usage_limit: "plan.agentLimit", agy_credits_enabled: "plan.agyCredits", agy_account_required: "plan.agyAccount",
+                agent_model_unavailable: "plan.hydrogenUnavailable", chatgpt_models: "plan.lunaUnavailable",
+                chatgpt_unavailable: "plan.unavailable", claude_unavailable: "plan.unavailable", chatgpt_not_eligible: "plan.notEligible",
+                agy_check_settings: "plan.agyAccount", agent_input_too_large: "plan.agentLarge", agent_auth: "plan.agentConnectionFailed",
+              }[planError as string] ?? (/^(Invalid|Translation response)/.test(planError) ? "plan.invalidAnswer" : "plan.agentTranslationFailed"))}</p>
+              {onManagePlan && /^(chatgpt_usage_limit|chatgpt_reconnect|chatgpt_permission|agent_auth)$/.test(planError) && (
+                <Button variant="outline" onClick={onManagePlan}>{t(planError === "chatgpt_usage_limit" ? "plan.usage" : "plan.connect")}</Button>
+              )}
             </div>
-            <div className="flex items-center gap-2 min-w-fit">
-              <XCircle className="h-5 w-5 text-red-500" />
-              <span className="text-sm font-medium">
-                {t('completion.failed', 'Failed')}: 
-                <span className="ml-1 text-red-700 dark:text-red-400 font-bold">{failureCount}</span>
-              </span>
-            </div>
-            <div className="flex items-center gap-2 min-w-fit">
-              <span className="text-sm 2xl:text-base font-medium text-muted-foreground">
-                {t('completion.total', 'Total')}: 
-                <span className="ml-1 font-bold">{results.length}</span>
-              </span>
-            </div>
-          </div>
+          )}
           
           {successCount > 0 && (
-            <section className="space-y-2 rounded-lg border bg-muted/30 p-4">
-              <h4 className="font-medium">{t('translationStart.nextSteps')}</h4>
-              <p className="text-sm text-muted-foreground">{t(
+            <section className="space-y-3">
+              <h4 className="text-base font-semibold">{t('translationStart.nextSteps')}</h4>
+              {resourcePackName && <div className="space-y-2 text-sm">
+                <p>{t("plan.packCreated", { name: resourcePackName })}</p>
+                <VerticalStepper className="pt-1" steps={[
+                  { title: t("plan.packStepOne"), state: "todo" },
+                  { title: t("plan.packStepTwo", { name: resourcePackName }), state: "todo" },
+                  { title: t("plan.packStepThree"), state: "todo" },
+                ]} />
+              </div>}
+              {!resourcePackName && <p className="text-sm text-muted-foreground">{t(
                 translationType === 'mods' ? 'translationStart.modsNext' :
                 translationType === 'quests' ? 'translationStart.questsNext' :
                 translationType === 'guidebooks' ? 'translationStart.guidebooksNext' : 'translationStart.customNext'
-              )}</p>
+              )}</p>}
               <div className="max-h-28 overflow-y-auto space-y-2">
                 {outputPaths.map(path => <div key={path} className="flex items-center gap-2">
                   <Button variant="outline" size="sm" onClick={() => openOutput(path)}>{t('translationStart.openOutput')}</Button>
@@ -151,9 +156,11 @@ export function CompletionDialog({
           )}
 
           {results.length > 0 && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <h4 className="font-medium">{t('completion.results')}:</h4>
+            <details className="rounded-lg border" open={failureCount > 0}>
+              <summary className="px-4 py-3 text-sm font-medium">
+                {t('completion.results')} · {t('completion.successful')} {successCount} / {t('completion.failed')} {failureCount}
+              </summary>
+              <div className="space-y-2 border-t p-4">
                 <div className="relative w-[250px] 2xl:w-[350px]">
                   <Search className="absolute left-2 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <Input 
@@ -163,17 +170,16 @@ export function CompletionDialog({
                     onChange={(e) => setFilterText(e.target.value)}
                   />
                 </div>
-              </div>
               <div className="max-h-32 2xl:max-h-40 overflow-y-auto border rounded p-2 2xl:p-3">
                 {filteredResults.length > 0 ? (
                   filteredResults.map((result, index) => (
                     <div key={index} className="flex items-center gap-2 2xl:gap-3 text-sm 2xl:text-base">
                       {result.success ? (
-                        <CheckCircle className="h-4 w-4 text-green-500 flex-shrink-0" />
+                        <CheckCircle className="h-4 w-4 text-primary flex-shrink-0" />
                       ) : (
-                        <XCircle className="h-4 w-4 text-red-500 flex-shrink-0" />
+                        <XCircle className="h-4 w-4 text-destructive flex-shrink-0" />
                       )}
-                      <span className={result.success ? 'text-green-700' : 'text-red-700'}>
+                      <span className={result.success ? '' : 'text-destructive'}>
                         {result.displayName || result.id}
                       </span>
                     </div>
@@ -184,7 +190,8 @@ export function CompletionDialog({
                   </div>
                 )}
               </div>
-            </div>
+              </div>
+            </details>
           )}
           
           {hasError && (

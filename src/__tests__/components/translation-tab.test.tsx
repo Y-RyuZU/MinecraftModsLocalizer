@@ -105,7 +105,6 @@ describe('TranslationTab', () => {
             progressLabel: 'progress.translatingMods',
             noItemsSelectedError: 'errors.noModsSelected',
             noItemsFoundLabel: 'tables.noModsFound',
-            scanningForItemsLabel: 'tables.scanningForMods',
             directorySelectLabel: 'buttons.selectProfileDirectory',
             filterPlaceholder: 'filters.filterMods',
             tableColumns: [
@@ -191,33 +190,27 @@ describe('TranslationTab', () => {
     });
 
     describe('Initial rendering', () => {
-        it('should render all required buttons', () => {
+        it('offers choosing a folder as the only next step at first', () => {
             render(<TranslationTab {...defaultProps} />);
 
-            expect(screen.getByText('buttons.selectProfileDirectory')).toBeInTheDocument();
-            expect(screen.getByText('buttons.scanMods')).toBeInTheDocument();
-            expect(screen.getByText('buttons.translate')).toBeInTheDocument();
+            expect(screen.getByText('workspace.chooseGame')).toBeInTheDocument();
+            expect(screen.getByText('buttons.selectProfileDirectory')).toBeEnabled();
+            expect(screen.queryByText('buttons.scanMods')).not.toBeInTheDocument();
+            expect(screen.getByText('buttons.translate')).toBeDisabled();
         });
 
-        it('should render table with correct columns', () => {
-            render(<TranslationTab {...defaultProps} />);
+        it('should render table with correct columns once there are targets', () => {
+            render(<TranslationTab {...defaultProps} translationTargets={[{ id: 'a', name: 'A', type: 'mod', path: '/a', selected: true }]} />);
 
             expect(screen.getByText('tables.modName')).toBeInTheDocument();
             expect(screen.getByText('tables.modId')).toBeInTheDocument();
             expect(screen.getByText('tables.version')).toBeInTheDocument();
         });
 
-        it('should show empty state message', () => {
-            render(<TranslationTab {...defaultProps} />);
+        it('should disable translate when nothing is selected', () => {
+            render(<TranslationTab {...defaultProps} translationTargets={[{ id: 'a', name: 'A', type: 'mod', path: '/a', selected: false }]} />);
 
-            expect(screen.getByText('errors.selectProfileDirectoryFirst')).toBeInTheDocument();
-        });
-
-        it('should disable scan button when no directory selected', () => {
-            render(<TranslationTab {...defaultProps} />);
-
-            const scanButton = screen.getByText('buttons.scanMods');
-            expect(scanButton).toBeDisabled();
+            expect(screen.getByText('buttons.translate')).toBeDisabled();
         });
 
         it('should disable translate button when no targets', () => {
@@ -272,44 +265,28 @@ describe('TranslationTab', () => {
     });
 
     describe('Scanning functionality', () => {
-        it('should handle scan process', async () => {
+        it('scans as soon as a folder is chosen and can scan again', async () => {
             const user = userEvent.setup();
             render(<TranslationTab {...defaultProps} />);
 
-            // Select directory first
-            const selectButton = screen.getByText('buttons.selectProfileDirectory');
-            await user.click(selectButton);
+            await user.click(screen.getByText('buttons.selectProfileDirectory'));
+            await waitFor(() => expect(mockOnScan).toHaveBeenCalledWith('/test/directory', undefined));
 
-            await waitFor(() => {
-                const scanButton = screen.getByText('buttons.scanMods');
-                expect(scanButton).not.toBeDisabled();
-            });
-
-            // Click scan
-            const scanButton = screen.getByText('buttons.scanMods');
-            await user.click(scanButton);
-
-            expect(mockOnScan).toHaveBeenCalledWith('/test/directory', undefined);
+            await user.click(await screen.findByText('buttons.scanMods'));
+            await waitFor(() => expect(mockOnScan).toHaveBeenCalledTimes(2));
         });
 
         it('should show scanning state', async () => {
-            mockOnScan.mockImplementation(() => new Promise(resolve => setTimeout(resolve, 100)));
-            
+            let finish = () => {};
+            mockOnScan.mockImplementation(() => new Promise<void>(resolve => { finish = resolve; }));
+
             const user = userEvent.setup();
             render(<TranslationTab {...defaultProps} />);
-
-            // Select directory first
             await user.click(screen.getByText('buttons.selectProfileDirectory'));
-            
-            await waitFor(() => {
-                expect(screen.getByText('buttons.scanMods')).not.toBeDisabled();
-            });
 
-            // Click scan
-            await user.click(screen.getByText('buttons.scanMods'));
-
-            // Should show scanning label
-            expect(screen.getByText('buttons.scanning')).toBeInTheDocument();
+            expect(await screen.findByText('buttons.scanning')).toBeInTheDocument();
+            finish();
+            expect(await screen.findByText('buttons.scanMods')).toBeEnabled();
         });
 
         it('should display found targets', () => {
@@ -364,6 +341,15 @@ describe('TranslationTab', () => {
             expect(mockUpdateTranslationTarget).toHaveBeenCalledWith(expect.objectContaining({ id: 'minecraft', path: expect.any(String) }), false);
         });
 
+        it('toggles a target by clicking anywhere on its row, once', async () => {
+            const user = userEvent.setup();
+            render(<TranslationTab {...defaultProps} translationTargets={[{ id: 'jei', name: 'Just Enough Items', type: 'mod', path: '/mods/jei.jar', selected: false }]} />);
+
+            await user.click(screen.getByText('Just Enough Items'));
+            expect(mockUpdateTranslationTarget).toHaveBeenCalledTimes(1);
+            expect(mockUpdateTranslationTarget).toHaveBeenCalledWith(expect.objectContaining({ id: 'jei' }), true);
+        });
+
         it('should handle select all functionality', async () => {
             const user = userEvent.setup();
             const targets = [
@@ -410,6 +396,7 @@ describe('TranslationTab', () => {
                 translateChunk: vi.fn(),
                 isJobInterrupted: vi.fn(),
                 interruptJob: vi.fn(),
+                cancel: vi.fn(),
                 getJob: vi.fn(),
                 getCombinedTranslatedContent: vi.fn(),
                 clearJob: vi.fn(),
@@ -453,6 +440,7 @@ describe('TranslationTab', () => {
         });
 
         it('should start translation with valid inputs', async () => {
+            useAppStore.setState({ profileDirectory: '/test/directory' });
             const user = userEvent.setup();
             const targets = [
                 {
@@ -475,9 +463,6 @@ describe('TranslationTab', () => {
                 .mockResolvedValueOnce('/temp/session-123'); // create_temp_directory_with_session
 
             render(<TranslationTab {...defaultProps} translationTargets={targets} />);
-
-            // Select directory
-            await user.click(screen.getByText('buttons.selectProfileDirectory'));
 
             // Select target language
             const languageSelector = screen.getByRole('combobox');
@@ -520,7 +505,7 @@ describe('TranslationTab', () => {
 
         it('should handle translation cancellation', async () => {
             const mockTranslationService = {
-                interruptJob: vi.fn()
+                cancel: vi.fn()
             };
             mockSetTranslationServiceRef.mockImplementation((service) => {
                 Object.assign(mockTranslationService, service);

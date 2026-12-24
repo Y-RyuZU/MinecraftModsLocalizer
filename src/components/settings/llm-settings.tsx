@@ -1,12 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Download, ExternalLink, Eye, EyeOff, KeyRound } from "lucide-react";
 import {
   AppConfig,
@@ -17,7 +15,7 @@ import {
   ProviderId
 } from "@/lib/types/config";
 import { useAppTranslation } from "@/lib/i18n";
-import { DEFAULT_SYSTEM_PROMPT, DEFAULT_USER_PROMPT } from "@/lib/types/llm";
+import { API_MODEL_CHOICES, usesModelSamplingDefaults } from "@/lib/constants/defaults";
 
 interface LLMSettingsProps {
   config: AppConfig;
@@ -34,6 +32,13 @@ export function LLMSettings({ config, setConfig }: LLMSettingsProps) {
   const providerDefinition = PROVIDER_DEFINITIONS[provider];
   const providerApiKey = config.llm.apiKeys?.[provider] || (config.llm.provider === provider ? config.llm.apiKey : "");
   const defaultModel = DEFAULT_MODELS[provider];
+  const models: readonly string[] = API_MODEL_CHOICES[provider];
+  const model = config.llm.model ?? defaultModel;
+  const [editingCustomModel, setEditingCustomModel] = useState(false);
+  const isCustomModel = editingCustomModel || (model === defaultModel
+    ? config.llm.modelOverride === true
+    : !models.includes(model));
+  const modelChoice = isCustomModel ? "__custom__" : model === defaultModel ? "__default__" : model;
 
   const updateLLM = (patch: Partial<AppConfig["llm"]>) => {
     setConfig({
@@ -51,18 +56,12 @@ export function LLMSettings({ config, setConfig }: LLMSettingsProps) {
     updateLLM({
       provider: nextProvider,
       apiKey: nextApiKey,
-      model: DEFAULT_MODELS[nextProvider]
+      model: DEFAULT_MODELS[nextProvider],
+      modelOverride: false
     });
+    setEditingCustomModel(false);
     setApiKeyMessage(null);
   };
-
-  useEffect(() => {
-    if (!config.llm.model) {
-      updateLLM({ model: defaultModel });
-    }
-    // The default is only filled when a config has no model yet.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [config.llm.model, defaultModel]);
 
   const handleOpenProviderConsole = async () => {
     try {
@@ -92,12 +91,7 @@ export function LLMSettings({ config, setConfig }: LLMSettingsProps) {
   };
 
   return (
-    <Card className="mb-6">
-      <CardHeader>
-        <CardTitle>{t("settings.llmSettings")}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid gap-5 p-4 sm:grid-cols-2">
           <div className="space-y-2">
             <label className="text-sm font-medium">{t("settings.provider")}</label>
             <Select value={provider} onValueChange={handleProviderChange}>
@@ -159,12 +153,34 @@ export function LLMSettings({ config, setConfig }: LLMSettingsProps) {
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium">{t("settings.model")}</label>
-            <Input
-              value={config.llm.model || defaultModel}
-              onChange={(event) => updateLLM({ model: event.target.value })}
-              placeholder={defaultModel || t("settings.modelPlaceholder")}
-            />
+            <label htmlFor="api-model-choice" className="text-sm font-medium">{t("settings.model")}</label>
+            <Select value={modelChoice} onValueChange={(value) => {
+              setEditingCustomModel(value === "__custom__");
+              if (value === "__default__") updateLLM({ model: defaultModel, modelOverride: false });
+              else updateLLM({ model: value === "__custom__" ? model : value, modelOverride: true });
+            }}>
+              <SelectTrigger id="api-model-choice">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__default__">{t("settings.recommendedModel", { model: defaultModel })}</SelectItem>
+                {models.map((id) => <SelectItem key={id} value={id}>{id}</SelectItem>)}
+                <SelectItem value="__custom__">{t("settings.customModel")}</SelectItem>
+              </SelectContent>
+            </Select>
+            {isCustomModel && (
+              <Input
+                aria-label={t("settings.customModel")}
+                value={model}
+                onChange={(event) => updateLLM({ model: event.target.value, modelOverride: true })}
+                onBlur={(event) => {
+                  const typed = event.target.value.trim();
+                  updateLLM(typed ? { model: typed, modelOverride: true } : { model: defaultModel, modelOverride: false });
+                  if (!typed) setEditingCustomModel(false);
+                }}
+                placeholder={t("settings.modelPlaceholder")}
+              />
+            )}
           </div>
 
           <div className="col-span-2 flex items-start gap-2">
@@ -190,21 +206,7 @@ export function LLMSettings({ config, setConfig }: LLMSettingsProps) {
             </div>
           </div>
 
-          <details className="col-span-2">
-            <summary className="cursor-pointer text-sm font-medium">{t("settings.advanced")}</summary>
-            <div className="mt-4 grid grid-cols-2 gap-4">
-          <div className="space-y-2">
-            <label className="text-sm font-medium">{t("settings.maxRetries")}</label>
-            <Input
-              type="number"
-              value={config.llm.maxRetries ?? DEFAULT_API_CONFIG.maxRetries}
-              onChange={(event) => updateLLM({ maxRetries: Number.parseInt(event.target.value, 10) || 0 })}
-              placeholder={DEFAULT_API_CONFIG.maxRetries.toString()}
-              min="0"
-            />
-          </div>
-
-          <div className="space-y-2">
+          {!usesModelSamplingDefaults(provider, model) && <div className="space-y-2">
             <label className="text-sm font-medium">{t("settings.temperature") || "Temperature"}</label>
             <Input
               type="number"
@@ -218,36 +220,8 @@ export function LLMSettings({ config, setConfig }: LLMSettingsProps) {
             <p className="text-xs text-muted-foreground">
               {t("settings.temperatureHint") || "Controls randomness (0.0-2.0)."}
             </p>
-          </div>
+          </div>}
 
-          <div className="space-y-2 col-span-2">
-            <label className="text-sm font-medium">{t("settings.systemPrompt") || "System Prompt"}</label>
-            <Textarea
-              value={config.llm.systemPrompt || DEFAULT_SYSTEM_PROMPT}
-              onChange={(event) => updateLLM({ systemPrompt: event.target.value })}
-              placeholder={t("settings.systemPromptPlaceholder") || "Enter system prompt..."}
-              rows={6}
-              className="resize-vertical"
-            />
-          </div>
-
-          <div className="space-y-2 col-span-2">
-            <label className="text-sm font-medium">{t("settings.userPrompt") || "User Prompt Template"}</label>
-            <Textarea
-              value={config.llm.userPrompt || DEFAULT_USER_PROMPT}
-              onChange={(event) => updateLLM({ userPrompt: event.target.value })}
-              placeholder={t("settings.userPromptPlaceholder") || "Enter user prompt template..."}
-              rows={4}
-              className="resize-vertical"
-            />
-            <p className="text-xs text-muted-foreground">
-              {t('settings.availableVariables', { language: '{language}', line_count: '{line_count}', content: '{content}' })}
-            </p>
-          </div>
-            </div>
-          </details>
         </div>
-      </CardContent>
-    </Card>
   );
 }

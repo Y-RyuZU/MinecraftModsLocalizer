@@ -1,9 +1,11 @@
 // Modules
 pub mod backup;
+pub mod chatgpt;
 pub mod config;
 pub mod filesystem;
 pub mod logging;
 pub mod minecraft;
+pub mod subscription_agents;
 
 #[cfg(test)]
 mod tests;
@@ -84,7 +86,23 @@ pub fn run() {
   };
 
   builder
+    .manage(chatgpt::ChatGpt::default())
+    .manage(subscription_agents::AgentTasks::default())
     .invoke_handler(tauri::generate_handler![
+      // Translation with the user's own AI plan
+      chatgpt::chatgpt_connected,
+      chatgpt::chatgpt_connect,
+      chatgpt::chatgpt_cancel,
+      chatgpt::chatgpt_cancel_translation,
+      chatgpt::chatgpt_disconnect,
+      chatgpt::chatgpt_translate,
+      subscription_agents::agent_installed,
+      subscription_agents::agent_status,
+      subscription_agents::agent_install,
+      subscription_agents::agent_connect,
+      subscription_agents::agent_cancel,
+      subscription_agents::agent_translate,
+      subscription_agents::claude_open_login,
       get_system_languages,
       get_api_key_from_environment,
       file_exists,

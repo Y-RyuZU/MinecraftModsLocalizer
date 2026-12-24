@@ -12,9 +12,11 @@
   "app": {
     "windows": [
       {
-        "title": "minecraft-mods-localizer",
+        "title": "Minecraft Mods Localizer",
         "width": 1100,
         "height": 700,
+        "minWidth": 800,
+        "minHeight": 560,
         "resizable": true,
         "fullscreen": false
       }

@@ -6,11 +6,11 @@
 [![GitHub release (latest by date)](https://img.shields.io/github/v/release/Y-RyuZU/MinecraftModsLocalizer)](https://github.com/Y-RyuZU/MinecraftModsLocalizer/releases/latest)
 [![License](https://img.shields.io/github/license/Y-RyuZU/MinecraftModsLocalizer)](LICENSE)
 
-A cross-platform desktop app for AI-powered Minecraft mod and modpack localization. Translate mod language files, FTB Quests, Patchouli guidebooks, and supported JSON/SNBT files into Japanese or another target language. Built with Tauri, Rust, and TypeScript.
+**Translate Minecraft mods and modpacks with the ChatGPT, Gemini or Claude plan you already have.** No API key needed. A desktop app for Windows, macOS and Linux that translates mod language files, FTB Quests, Patchouli guidebooks and supported JSON/SNBT files into Japanese or another target language.
 
-**Start here:** [Download](https://github.com/Y-RyuZU/MinecraftModsLocalizer/releases) · [First translation and troubleshooting](docs/getting-started.md) · [API key setup](docs/api-key-setup.md) · [日本語ガイド](docs/ja/getting-started.md)
+**[Download](https://github.com/Y-RyuZU/MinecraftModsLocalizer/releases/latest)** · [How to use](docs/getting-started.md) · [Troubleshooting](docs/translation-help.md) · [日本語](README.ja.md)
 
-This README describes v3. Check the version on the download page. Use the v3 installer when upgrading from v2.
+Upgrading from v2? Install v3 with its installer.
 
 **ATM10 SKY quests loaded in the English interface**
 
@@ -20,7 +20,38 @@ This README describes v3. Check the version on the download page. Use the v3 ins
 
 ![ATM10 SKY mods in the English interface, light mode](docs/assets/v3-mods-light-en.png)
 
-[Short tutorial](docs/getting-started.md).
+## How to use
+
+1. [Download](https://github.com/Y-RyuZU/MinecraftModsLocalizer/releases/latest) and open the app, then click **Choose folder** and pick your Minecraft folder, the one containing `mods` and `config`.
+2. Check what you want to translate and click **Translate**. The first time, your browser opens; sign in to ChatGPT and allow access.
+3. When it finishes, turn on the new pack in Minecraft under **Options → Resource Packs**.
+
+See [How to use](docs/getting-started.md) for pictures. Try one or two items first. Quest files may be changed in place, so back up your instance before translating them.
+
+## Which AI you can use
+
+Switch under **Settings → AI for translation**. Translation uses the allowance of your own plan.
+
+| AI | What you need |
+| --- | --- |
+| **OpenAI (ChatGPT)** — recommended | A ChatGPT account |
+| **Google (Gemini)** | A personal Google account. Uses the official Antigravity app, which MML can install for you |
+| **Anthropic (Claude)** | A paid Claude plan. Uses the official Claude Code app, which MML can install for you |
+
+When your allowance runs out, translation stops; MML never moves you to paid usage by itself. Availability can depend on your plan, region and workspace settings.
+
+You can also pay per use with an [API key](docs/api-key-setup.md).
+
+## What it translates
+
+- Mod item names and descriptions (creates a resource pack; the mods are not modified)
+- Quests (FTB Quests, Better Quest)
+- In-game guidebooks (Patchouli)
+- Other JSON and SNBT files
+
+Works with Minecraft 1.11 and later. You can use folders from Prism Launcher, CurseForge, the official launcher and others.
+
+Built-in target languages are Japanese, Simplified Chinese, Korean, German, French, Spanish, Italian, Brazilian Portuguese and Russian. Add others by their Minecraft language ID.
 
 ## Minecraft translation in your language
 
@@ -39,132 +70,9 @@ The interface supports the 10 languages below. Translation targets also accept c
 | Português (Brasil) | Traduza mods, modpacks, missões e guias do Minecraft para português e outros idiomas com IA. |
 | Русский | Переводите моды, сборки, квесты и руководства Minecraft на русский и другие языки с помощью ИИ. |
 
-## Features
-
-- **Mod Translation**: Translates mod language files and outputs them as resource packs
-- **Quest Translation**: Supports FTB Quests and Better Quests translation
-  - Supports multiple FTB Quest directory structures:
-    - Standard: `config/ftbquests/quests/`
-    - FTB Interactions Remastered: `config/ftbquests/normal/`
-    - Nested categories and deeply nested quest structures
-- **Patchouli Guidebook Translation**: Translates Patchouli guidebooks within mod JAR files
-- **Multi-Language Support**: Built-in targets include Japanese, Simplified Chinese, Korean, German, French, Spanish, Italian, Brazilian Portuguese, and Russian; custom language IDs are supported too
-- **AI-Powered**: Uses advanced language models for high-quality translations
-- **Provider Choice**: Connect your own OpenAI, Anthropic, or Google Gemini API key
-- **Signed Updates**: Tauri's updater verifies signed update artifacts before installation
-- **Progress Tracking**: Real-time progress display with interrupt capability
-- **Batch API**: Optional asynchronous translation through OpenAI, Anthropic, or Gemini; configure it separately for each provider
-
-The app interface can be selected in English, Japanese, Simplified Chinese, Korean, German, French, Spanish, Italian, Brazilian Portuguese, or Russian. Additional UI translations are machine-generated and may contain awkward wording; corrections are welcome. Translation output is separate and supports built-in and custom Minecraft languages.
-
-## Installation
-
-Download the latest release for your platform from the [Releases](https://github.com/Y-RyuZU/MinecraftModsLocalizer/releases) page:
-
-- **Windows**: Download the `.exe` or `.msi` installer
-- **macOS**: Download the `.dmg` file (Intel or Apple Silicon)
-- **Linux**: Download the `.AppImage` or `.deb` package
-
-To translate with an AI provider, create your own API key and enter it in **Settings → LLM Settings**. [OpenAI key setup](docs/api-key-setup.md) · [日本語ガイド](docs/ja/api-key-setup.md)
-
-API usage is billed by the provider and is separate from ChatGPT subscriptions. The desktop app saves keys in the operating system credential store and removes them from `config.json` on save. See the [API key security guide](docs/api-key-setup.md#where-the-key-is-stored).
-
-The app checks for published releases and installs updates only after Tauri verifies their signatures. See [Updater and release maintenance](docs/updater.md) if you maintain this project.
-
-## Quick start
-
-Choose the app language from the language menu in the header. This is separate from the target language selected for a translation job.
-
-1. Open **Settings** (the gear button) → **LLM Settings**, choose a provider and model, enter your own API key, and save. See the [API key guide](docs/api-key-setup.md). API calls are billed by your provider, so start with a small selection.
-2. Open **Mods**, **Quests**, **Guidebooks**, or **Custom Files**. Select the Minecraft game directory itself—the folder containing `mods` and `config`. For Prism Launcher, this is usually `instances/<instance>/minecraft`, not the instance folder above it.
-3. Choose a target language, click **Scan**, review the detected items, then click **Translate**. The progress/log dialog shows what is running and any errors.
-4. Mod translations are written as a resource pack under the selected directory's `resourcepacks` folder; enable that pack in Minecraft's **Options → Resource Packs**. Back up the instance before translating quests or other files that are written into the profile.
-
-## Development
-
-### Prerequisites
-
-- [Rust](https://rustup.rs/) (1.90 or later)
-- [Node.js](https://nodejs.org/) (24 LTS)
-- [Bun](https://bun.sh/) (latest version)
-
-### Setup
-
-1. Clone the repository:
-```bash
-git clone https://github.com/Y-RyuZU/MinecraftModsLocalizer.git
-cd MinecraftModsLocalizer
-```
-
-2. Install dependencies:
-```bash
-bun install
-```
-
-3. Run in development mode:
-```bash
-bun run tauri dev
-```
-
-### Building
-
-To build the application for your current platform:
-
-```bash
-bun run tauri build
-```
-
-## CI/CD Pipeline
-
-This project uses GitHub Actions for continuous integration and deployment.
-
-### Workflows
-
-1. **Build and Release** (`build.yml`)
-   - Triggered on pushes to main, tags, and pull requests
-   - Runs tests, linting, and type checking
-   - Builds release artifacts for Windows, macOS (Intel & ARM), and Linux (PR validation runs separately)
-   - Creates draft releases for version tags
-
-2. **PR Validation** (`pr-validation.yml`)
-   - Validates pull requests with linting, formatting, and tests
-   - Runs security scans with cargo audit
-
-3. The release job includes Tauri-signed updater artifacts and generates the platform `latest.json` before creating a draft release.
-
-### Release Process
-
-1. Keep `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, and the app entry in `src-tauri/Cargo.lock` in sync; run `python scripts/prepare-release.py --check-version`
-2. Commit and push changes
-3. Create and push a version tag:
-   ```bash
-   git tag v3.0.0
-   git push origin v3.0.0
-   ```
-4. GitHub Actions builds installers, updater bundles and signatures, then creates a draft release containing `latest.json`
-5. Verify the draft assets and manifest, edit release notes, and publish. The in-app updater will only see a published release.
-
-Release signing setup and checks are documented in [docs/updater.md](docs/updater.md).
-
-## Testing
-
-Run the test suite:
-
-```bash
-# Run Bun unit tests
-bun run test
-
-# Run with Jest
-bun run test:jest
-
-# Run with coverage
-bun run test:coverage
-
-# Check release preparation (Python 3.11+)
-python -m unittest discover -s scripts -p 'test_*.py'
-```
-
 ## Contributing
+
+Setup and tests are in the [development guide](docs/DEVELOPMENT.md), and releases in [CI and release](docs/ci-cd.md) and [updater signing](docs/updater.md).
 
 Contributions are welcome! Please feel free to submit a Pull Request.
 

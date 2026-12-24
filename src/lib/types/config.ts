@@ -5,10 +5,10 @@ import { SupportedLanguage, DEFAULT_PROMPT_TEMPLATE, DEFAULT_SYSTEM_PROMPT, DEFA
  */
 export const DEFAULT_MODELS = {
   openai: "gpt-6-luna",
-  anthropic: "claude-haiku-4-5-20251001",
-  gemini: "gemini-3.8-flash",
+  anthropic: "claude-haiku-5-5",
+  gemini: "gemini-4-hydrogen",
   // Kept for config files created by older releases.
-  google: "gemini-3.8-flash"
+  google: "gemini-4-hydrogen"
 } as const;
 
 /**
@@ -40,7 +40,7 @@ export const PROVIDER_DEFINITIONS: Record<ProviderId, {
     environmentVariable: "ANTHROPIC_API_KEY"
   },
   gemini: {
-    name: "Google Gemini",
+    name: "Google",
     apiKeyUrl: "https://aistudio.google.com/app/apikey",
     environmentVariable: "GEMINI_API_KEY",
     alternativeEnvironmentVariable: "GOOGLE_API_KEY"
@@ -103,6 +103,8 @@ export interface LLMProviderConfig {
   baseUrl?: string;
   /** Model to use */
   model?: string;
+  /** Whether the user selected a model instead of the app default */
+  modelOverride?: boolean;
   /** Maximum number of retries on failure */
   maxRetries: number;
   /** Custom prompt template (legacy - combined system and user) */

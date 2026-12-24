@@ -1,5 +1,6 @@
 import { DEFAULT_PROMPT_TEMPLATE, LLMConfig, TranslationBatchProgress, TranslationRequest, TranslationResponse } from "../types/llm";
 import { DEFAULT_MODELS, DEFAULT_API_URLS, DEFAULT_API_CONFIG } from "../types/config";
+import { usesModelSamplingDefaults } from "../constants/defaults";
 import { BaseLLMAdapter } from "./base-llm-adapter";
 import { invoke } from "@tauri-apps/api/core";
 import Anthropic from "@anthropic-ai/sdk";
@@ -93,8 +94,7 @@ export class AnthropicAdapter extends BaseLLMAdapter {
         
         const completion = await anthropic.messages.create({
           model,
-          max_tokens: 4096,
-          temperature: this.config.temperature ?? DEFAULT_API_CONFIG.temperature,
+          ...this.generationOptions(model),
           system: [
             {
               type: "text",
@@ -166,6 +166,19 @@ export class AnthropicAdapter extends BaseLLMAdapter {
       }
   }
 
+  /** Claude 5 models take an effort level instead of temperature. */
+  private generationOptions(model: string) {
+    if (!usesModelSamplingDefaults("anthropic", model)) {
+      return { max_tokens: 4096, temperature: this.config.temperature ?? DEFAULT_API_CONFIG.temperature };
+    }
+    return {
+      max_tokens: 16000,
+      output_config: { effort: "low" as const },
+      // Only Haiku lets translation run without spending tokens on thinking.
+      ...(model.startsWith("claude-haiku-5") ? { thinking: { type: "disabled" as const } } : {})
+    };
+  }
+
   /** Submit independent translation chunks through Anthropic's asynchronous Message Batches API. */
   public async translateBatch(
     requests: TranslationRequest[],
@@ -190,8 +203,7 @@ export class AnthropicAdapter extends BaseLLMAdapter {
       custom_id: `mml-${index}`,
       params: {
         model,
-        max_tokens: 4096,
-        temperature: this.config.temperature ?? DEFAULT_API_CONFIG.temperature,
+        ...this.generationOptions(model),
         system: this.getSystemPrompt(request.targetLanguage, request.systemPromptSupplement),
         messages: [{ role: "user" as const, content: this.formatUserPrompt(request.content, request.targetLanguage) }]
       }

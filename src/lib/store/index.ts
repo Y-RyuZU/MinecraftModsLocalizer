@@ -95,6 +95,8 @@ interface AppState {
   // UI state
   isLogDialogOpen: boolean;
   setLogDialogOpen: (isOpen: boolean) => void;
+  isSettingsOpen: boolean;
+  setSettingsOpen: (isOpen: boolean) => void;
   isCompletionDialogOpen: boolean;
   setCompletionDialogOpen: (isOpen: boolean) => void;
   resetTranslationState: () => void;
@@ -128,7 +130,14 @@ export const useAppStore = create<AppState>((set) => ({
   
   // Profile directory
   profileDirectory: '',
-  setProfileDirectory: (directory) => set({ profileDirectory: directory }),
+  // Items found in another folder must not be translated into this one.
+  setProfileDirectory: (directory) => set((state) => directory === state.profileDirectory ? {} : {
+    profileDirectory: directory,
+    modTranslationTargets: [],
+    questTranslationTargets: [],
+    guidebookTranslationTargets: [],
+    customFilesTranslationTargets: []
+  }),
   
   // Translation targets - separated by type
   modTranslationTargets: [],
@@ -395,6 +404,8 @@ export const useAppStore = create<AppState>((set) => ({
   // UI state
   isLogDialogOpen: false,
   setLogDialogOpen: (isOpen) => set({ isLogDialogOpen: isOpen }),
+  isSettingsOpen: false,
+  setSettingsOpen: (isOpen) => set({ isSettingsOpen: isOpen }),
   isCompletionDialogOpen: false,
   setCompletionDialogOpen: (isOpen) => set({ isCompletionDialogOpen: isOpen }),
   

@@ -1,5 +1,6 @@
 import { DEFAULT_PROMPT_TEMPLATE, LLMConfig, TranslationBatchProgress, TranslationRequest, TranslationResponse } from "../types/llm";
 import { DEFAULT_MODELS, DEFAULT_API_CONFIG } from "../types/config";
+import { usesModelSamplingDefaults } from "../constants/defaults";
 import { BaseLLMAdapter } from "./base-llm-adapter";
 import { invoke } from "@tauri-apps/api/core";
 import OpenAI from "openai";
@@ -90,7 +91,7 @@ export class OpenAIAdapter extends BaseLLMAdapter {
     
     try {
         
-        const isReasoningModel = /^(gpt-[56]|o[1-9])/i.test(model);
+        const isReasoningModel = usesModelSamplingDefaults("openai", model);
         const completion = await openai.chat.completions.create({
           model,
           messages: [
@@ -167,7 +168,7 @@ export class OpenAIAdapter extends BaseLLMAdapter {
     if (options.shouldCancel?.()) throw new Error("Translation interrupted by user");
 
     const model = this.config.model || DEFAULT_MODELS.openai;
-    const isReasoningModel = /^(gpt-[56]|o[1-9])/i.test(model);
+    const isReasoningModel = usesModelSamplingDefaults("openai", model);
     const lines = requests.map((request, index) => {
       const body: Record<string, unknown> = {
         model,

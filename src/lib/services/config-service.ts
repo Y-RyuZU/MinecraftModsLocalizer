@@ -5,6 +5,7 @@ import {
   DEFAULT_MODELS,
   LLMProviderConfig,
   normalizeProvider,
+  ProviderId,
   ApiKeys
 } from "../types/config";
 import { SupportedLanguage } from "../types/llm";
@@ -302,6 +303,7 @@ export function convertToSnakeCase(config: AppConfig): Record<string, unknown> {
       },
       base_url: config.llm.baseUrl,
       model: config.llm.model,
+      model_override: config.llm.modelOverride,
       max_retries: config.llm.maxRetries,
       prompt_template: config.llm.promptTemplate,
       system_prompt: config.llm.systemPrompt,
@@ -366,6 +368,7 @@ export function convertFromSnakeCase(backendConfig: Record<string, unknown>): Ap
       apiKeys,
       baseUrl: llm?.base_url as string | undefined,
       model: llm?.model as string | undefined,
+      modelOverride: (llm?.model_override as boolean | null | undefined) ?? undefined,
       maxRetries: (llm?.max_retries as number) ?? DEFAULT_CONFIG.llm.maxRetries,
       promptTemplate: llm?.prompt_template as string | undefined,
       systemPrompt: llm?.system_prompt as string | undefined,
@@ -411,11 +414,19 @@ function isObject(item: unknown): item is Record<string, unknown> {
   return Boolean(item) && typeof item === "object" && !Array.isArray(item);
 }
 
+/** Defaults shipped by earlier releases, before the app recorded whether a model was chosen. */
+const PREVIOUS_API_DEFAULTS: Record<ProviderId, readonly string[]> = {
+  openai: ["gpt-4o-mini"],
+  anthropic: ["claude-3-5-haiku-20241022", "claude-haiku-4-5-20251001"],
+  gemini: ["gemini-1.5-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash"],
+};
+
+/** Follow the current default unless the user picked a model or uses a custom endpoint. */
 export function migrateRetiredDefaultModel(llm: LLMProviderConfig): LLMProviderConfig {
-  if (llm.baseUrl) return llm;
-  if ((llm.provider === 'anthropic' && llm.model === 'claude-3-5-haiku-20241022') ||
-      (['google', 'gemini'].includes(llm.provider) && llm.model === 'gemini-1.5-flash')) {
-    return { ...llm, model: DEFAULT_MODELS[normalizeProvider(llm.provider)] };
+  if (llm.baseUrl || llm.modelOverride) return llm;
+  const provider = normalizeProvider(llm.provider);
+  if (llm.modelOverride === false || !llm.model || PREVIOUS_API_DEFAULTS[provider].includes(llm.model)) {
+    return { ...llm, model: DEFAULT_MODELS[provider], modelOverride: false };
   }
   return llm;
 }

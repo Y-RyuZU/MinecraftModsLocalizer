@@ -358,20 +358,18 @@ describe('runTranslationJobs', () => {
             options.jobs = [job];
             
             mockTranslationService.translateChunk
-                .mockRejectedValueOnce(new Error('Translation API error'))
-                .mockResolvedValueOnce({ 'key2': '値2' });
+                .mockRejectedValueOnce(new Error('Translation API error'));
 
             await runTranslationJobs(options);
 
-            // Should continue processing despite error
-            expect(mockTranslationService.translateChunk).toHaveBeenCalledTimes(2);
+            // The file cannot be saved any more, so the rest of it must not be sent
+            expect(mockTranslationService.translateChunk).toHaveBeenCalledTimes(1);
             
             // First chunk should be failed
             expect(job.chunks[0].status).toBe('failed');
             expect(job.chunks[0].error).toBe('Translation API error');
             
-            // Second chunk should be successful
-            expect(job.chunks[1].status).toBe('completed');
+            expect(job.chunks[1].status).toBe('failed');
             
             // Job should be marked as failed overall
             expect(job.status).toBe('failed');

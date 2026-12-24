@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useAppStore } from '../store';
 import { TranslationService, TranslationJob } from "./translation-service";
+import { subscriptionErrorCode } from "../types/subscription";
 import { TranslationResult, TranslationTargetType } from "../types/minecraft";
 
 /**
@@ -130,6 +131,7 @@ export async function runTranslationJobs<T extends TranslationJob = TranslationJ
       job.status = "processing";
       job.startTime = Date.now();
 
+      let failure: string | undefined;
       for (let chunkIndex = 0; chunkIndex < job.chunks.length; chunkIndex++) {
         // Check for cancellation
         if (translationService.isJobInterrupted(job.id)) {
@@ -141,6 +143,8 @@ export async function runTranslationJobs<T extends TranslationJob = TranslationJ
         const chunk = job.chunks[chunkIndex];
         chunk.status = "processing";
         try {
+          // An incomplete file is never written, so do not spend more requests on it.
+          if (failure !== undefined) throw new Error(failure);
           const translatedContent = await translationService.translateChunk(
             chunk.content,
             job.targetLanguage,
@@ -151,6 +155,7 @@ export async function runTranslationJobs<T extends TranslationJob = TranslationJ
         } catch (error) {
           chunk.status = "failed";
           chunk.error = error instanceof Error ? error.message : String(error);
+          failure = chunk.error;
         }
         job.progress = Math.round(((chunkIndex + 1) / job.chunks.length) * 100);
         setProgress?.(job.progress);
@@ -212,7 +217,8 @@ export async function runTranslationJobs<T extends TranslationJob = TranslationJ
         content,
         outputPath,
         sessionId, enableBackup,
-        success: job.status === "completed" && writeSuccess
+        success: job.status === "completed" && writeSuccess,
+        ...subscriptionErrorCode(translationService, job)
       });
     }
 

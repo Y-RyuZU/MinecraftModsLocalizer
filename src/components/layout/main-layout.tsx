@@ -1,5 +1,5 @@
 import { useTranslationCloseGuard } from '@/lib/hooks/use-translation-close-guard';
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { ThemeProvider } from '@/components/theme/theme-provider';
 import { LogDialog } from '@/components/ui/log-dialog';
 import { TranslationHistoryDialog } from '@/components/ui/translation-history-dialog';
@@ -13,18 +13,11 @@ interface MainLayoutProps {
 
 export function MainLayout({ children }: MainLayoutProps) {
   useTranslationCloseGuard();
-  const isTranslating = useAppStore((state) => state.isTranslating);
   const isLogDialogOpen = useAppStore((state) => state.isLogDialogOpen);
   const setLogDialogOpen = useAppStore((state) => state.setLogDialogOpen);
   const [isHistoryDialogOpen, setHistoryDialogOpen] = useState(false);
   const [isDebugLogDialogOpen, setDebugLogDialogOpen] = useState(false);
-  
-  // Open log dialog when translation starts
-  useEffect(() => {
-    if (isTranslating) {
-      setLogDialogOpen(true);
-    }
-  }, [isTranslating, setLogDialogOpen]);
+
   return (
     <ThemeProvider
       attribute="class"
@@ -32,7 +25,7 @@ export function MainLayout({ children }: MainLayoutProps) {
       enableSystem
       disableTransitionOnChange
     >
-      <div className="min-h-screen bg-background">
+      <div className="flex h-screen flex-col bg-background">
         {/* Log Dialog */}
         <LogDialog 
           open={isLogDialogOpen} 
@@ -53,7 +46,7 @@ export function MainLayout({ children }: MainLayoutProps) {
           onDebugLogClick={() => setDebugLogDialogOpen(true)}
           onHistoryClick={() => setHistoryDialogOpen(true)}
         />
-        <main className="container max-w-5xl xl:max-w-6xl 2xl:max-w-[1600px] mx-auto px-4 xl:px-6 2xl:px-8 py-6 xl:py-8 2xl:py-10">{children}</main>
+        <main className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col px-6 py-4 2xl:max-w-[1600px]">{children}</main>
       </div>
     </ThemeProvider>
   );
