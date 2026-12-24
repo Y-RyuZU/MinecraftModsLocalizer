@@ -1,3 +1,4 @@
+import { validateTranslation } from "../utils/translation-validation";
 import { LLMAdapter, LLMConfig, TranslationRequest, TranslationResponse, DEFAULT_LANGUAGES, DEFAULT_SYSTEM_PROMPT, DEFAULT_USER_PROMPT, JAPANESE_LOCALIZATION_PROMPT } from "../types/llm";
 import { DEFAULT_API_CONFIG } from "../types/config";
 
@@ -196,31 +197,10 @@ export abstract class BaseLLMAdapter implements LLMAdapter {
     let parsed: unknown;
     try {
       parsed = JSON.parse(response);
-    } catch {
-      throw new Error("Invalid JSON translation response");
+    } catch (error) {
+      throw new Error(`Invalid JSON translation response (${error instanceof Error ? error.message : String(error)})`);
     }
-    return this.validateJsonTranslation(parsed, originalContent);
-  }
-
-  /** Accept only the exact key:value JSON object requested from the model. */
-  private validateJsonTranslation(
-    parsed: unknown,
-    originalContent: Record<string, string>
-  ): Record<string, string> {
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      throw new Error("Translation response must be a JSON object");
-    }
-
-    const translated = parsed as Record<string, unknown>;
-    const expectedKeys = Object.keys(originalContent).sort();
-    const actualKeys = Object.keys(translated).sort();
-    if (expectedKeys.length !== actualKeys.length || expectedKeys.some((key, index) => key !== actualKeys[index])) {
-      throw new Error("Invalid translation response schema (keys do not match input)");
-    }
-    if (actualKeys.some((key) => typeof translated[key] !== "string")) {
-      throw new Error("Invalid translation response schema (values must be strings)");
-    }
-    return translated as Record<string, string>;
+    return validateTranslation(originalContent, parsed);
   }
 }
 

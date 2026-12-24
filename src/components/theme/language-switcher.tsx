@@ -41,7 +41,7 @@ export function LanguageSwitcher() {
       aria-label={mounted ? t("settings.appLanguage") : "App language"}
       value={mounted ? selectedLanguage : "en"}
       onChange={(event) => changeLanguage(event.target.value)}
-      className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+      className="h-9 [field-sizing:content] cursor-pointer rounded-md bg-transparent px-2 hover:bg-accent [&>option]:bg-popover text-sm"
     >
       {UI_LANGUAGES.map(([code, name]) => (
         <option key={code} value={code}>{name}</option>

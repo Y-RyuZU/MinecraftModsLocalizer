@@ -13,7 +13,7 @@ Prismでインスタンスのフォルダーを開き、`minecraft`をMMLの対�
 確認したMinecraft 1.18.2のインスタンスでは、Load My Resourcesの設定が`resources/`を読み込みます。
 
 1. インスタンスをバックアップします。
-2. **クエスト**タブで`minecraft`フォルダーを選び、スキャンします。
+2. **クエスト**タブで`minecraft`フォルダーを選びます。
 3. `resources/createastral/lang/en_us.json`を選び、日本語へ翻訳します。
 4. 出力は同じフォルダーの`ja_jp.json`です。カスタムファイル経由の手動コピーは通常不要です。
 5. Minecraftの言語を日本語にし、再起動してクエストを確認します。

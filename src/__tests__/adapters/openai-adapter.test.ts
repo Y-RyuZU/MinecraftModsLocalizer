@@ -27,8 +27,10 @@ describe('OpenAIAdapter current JSON contract', () => {
     expect(OpenAI).toHaveBeenCalledWith({ apiKey: 'synthetic-key', baseURL: undefined, maxRetries: 0, dangerouslyAllowBrowser: true });
     expect(sdk.create).toHaveBeenCalledWith(expect.objectContaining({
       model: DEFAULT_MODELS.openai,
+      reasoning_effort: 'low',
       messages: [expect.objectContaining({ role: 'system' }), expect.objectContaining({ role: 'user', content: expect.stringContaining(JSON.stringify(request.content)) })]
     }));
+    expect(sdk.create.mock.calls[0][0]).not.toHaveProperty('temperature');
     expect(result).toEqual({ content: { 'test.key': 'テスト値' }, metadata: { model: 'test-model', tokensUsed: 80, timeTaken: expect.any(Number) } });
   });
   it('uses the configured endpoint, model, temperature and prompt', async () => {

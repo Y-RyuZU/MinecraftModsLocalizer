@@ -1,19 +1,20 @@
 "use client";
 
-import {useState, useRef, useEffect, ReactNode} from "react";
-import {Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter} from "@/components/ui/dialog";
+import {useState, useRef, useEffect} from "react";
 import { recoveryRead, recoveryWrite, recoveryClearSession } from '@/lib/services/batch-recovery';
 import {ConfigService} from "@/lib/services/config-service";
 import {DEFAULT_LANGUAGES} from "@/lib/types/llm";
+import {ChatGPTConnectionDialog, desktopAvailable, listenForConnectionChange, resolveTranslationConnection, openChatGPTUsage, type AgentProvider, type TranslationConnection} from "@/components/settings/chatgpt-connection";
+import {AgentConnectionDialog} from "@/components/settings/agent-connection";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
-import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from "@/components/ui/table";
-import {ScrollArea} from "@/components/ui/scroll-area";
-import {ChevronDown, ChevronUp, Search} from "lucide-react";
-import {cn} from "@/lib/utils";
-import {Checkbox} from "@/components/ui/checkbox";
-import {Progress} from "@/components/ui/progress";
-import {LogButton} from "@/components/ui/log-button";
+import {CircleAlert, CircleCheck, FolderOpen, History, RefreshCw, Search} from "lucide-react";
+import {ScanState, type ScanProgress} from "./scan-state";
+import {TargetTable, type TargetColumn} from "./target-table";
+import {TranslationProgress} from "./translation-progress";
+import {StartTranslationDialog} from "./start-translation-dialog";
+import {Alert, AlertDescription, AlertTitle} from "@/components/ui/alert";
+import {Stepper, type StepState} from "@/components/ui/stepper";
 import {CompletionDialog} from "@/components/ui/completion-dialog";
 import {TranslationTarget, TranslationResult} from "@/lib/types/minecraft";
 import {FileService} from "@/lib/services/file-service";
@@ -22,10 +23,14 @@ import {TargetLanguageSelector} from "@/components/tabs/target-language-selector
 import {TranslationService} from "@/lib/services/translation-service";
 import { confirm } from '@tauri-apps/plugin-dialog';
 import {invoke} from "@tauri-apps/api/core";
-import { normalizeProvider } from "@/lib/types/config";
+import { normalizeProvider, PROVIDER_DEFINITIONS } from "@/lib/types/config";
 import type {AppConfig} from "@/lib/types/config";
 import {useAppStore} from "@/lib/store";
 import {toast} from "sonner";
+
+const planLabels: Record<TranslationConnection, string> = {
+    chatgpt: "plan.label", agy: "plan.agyName", claude: "plan.claudeTitle", api: "settings.apiKey",
+};
 
 // Helper function to get the chunk size for a specific tab type
 const getChunkSizeForTabType = (config: AppConfig, tabType: 'mods' | 'quests' | 'guidebooks' | 'custom-files'): number => {
@@ -57,17 +62,11 @@ export interface TranslationTabProps {
     progressLabel: string;
     noItemsSelectedError: string;
     noItemsFoundLabel: string;
-    scanningForItemsLabel: string;
     directorySelectLabel?: string;
     filterPlaceholder?: string;
 
     // Table configuration
-    tableColumns: {
-        key: string;
-        label: string;
-        className?: string;
-        render?: (target: TranslationTarget, context: { targetLanguage: string; updateTarget: (patch: Partial<TranslationTarget>) => void }) => ReactNode;
-    }[];
+    tableColumns: TargetColumn[];
 
     // State and handlers
     config: AppConfig;
@@ -96,12 +95,7 @@ export interface TranslationTabProps {
     resetTranslationState: () => void;
     
     // Scan progress state
-    scanProgress?: {
-        currentFile: string;
-        processedCount: number;
-        totalCount?: number;
-        scanType?: string;
-    };
+    scanProgress?: ScanProgress;
 
     // Custom handlers
     onScan: (directory: string, targetLanguage?: string) => Promise<void>;
@@ -125,7 +119,6 @@ export function TranslationTab({
                                    progressLabel,
                                    noItemsSelectedError,
                                    noItemsFoundLabel,
-                                   scanningForItemsLabel,
                                    directorySelectLabel = 'buttons.selectProfileDirectory',
                                    filterPlaceholder,
 
@@ -166,8 +159,6 @@ export function TranslationTab({
     const [isScanning, setIsScanning] = useState(false);
     const [filterText, setFilterText] = useState("");
     const [tempTargetLanguage, setTempTargetLanguage] = useState<string | null>(null);
-    const [sortColumn, setSortColumn] = useState<string>("name");
-    const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc");
     const [translationResults, setTranslationResults] = useState<TranslationResult[]>([]);
     const [totalTargets, setTotalTargets] = useState(0);
     const [preview, setPreview] = useState<{ targets: TranslationTarget[]; language: string; itemCount?: number; recommended: boolean } | null>(null);
@@ -187,10 +178,51 @@ export function TranslationTab({
             .catch(error => { if (active) setError(String(error)); });
         return () => { active = false; };
     }, [tabType, setError]);
-    const {t} = useAppTranslation();
+    const {t, i18n} = useAppTranslation();
+    const [connection, setConnection] = useState<TranslationConnection>("api");
+    const [connectOpen, setConnectOpen] = useState(false);
+    const [agentDialog, setAgentDialog] = useState<AgentProvider | null>(null);
+    const [planError, setPlanError] = useState<string | null>(null);
+    const apiProvider = normalizeProvider(config.llm.provider);
+    const savedApiKey = config.llm.apiKeys?.[apiProvider] || config.llm.apiKey || "";
+
+    const resolveConnection = async (): Promise<TranslationConnection> =>
+        desktopAvailable() ? resolveTranslationConnection(!!savedApiKey.trim(), apiProvider) : "api";
+
+    /** Opens the matching connection dialog when the selected plan is not signed in. */
+    const ensureConnected = async (active: TranslationConnection): Promise<boolean> => {
+        if (active === "api") return true;
+        if (active === "chatgpt") {
+            if (await invoke<boolean>("chatgpt_connected").catch(() => false)) return true;
+            setConnectOpen(true);
+            return false;
+        }
+        if (await invoke<boolean>("agent_status", { provider: active }).catch(() => false)) return true;
+        setAgentDialog(active);
+        return false;
+    };
+
+    useEffect(() => {
+        if (!desktopAvailable()) return;
+        let mounted = true;
+        const refresh = () => {
+            void resolveTranslationConnection(!!savedApiKey.trim(), apiProvider).then(value => { if (mounted) setConnection(value); });
+        };
+        refresh();
+        const stop = listenForConnectionChange(refresh);
+        return () => { mounted = false; stop(); };
+    }, [savedApiKey, apiProvider]);
+
+    // Start with the app language as the target; people can still change it.
+    useEffect(() => {
+        const language = i18n?.resolvedLanguage?.toLowerCase().replace("-", "_");
+        const target = language && DEFAULT_LANGUAGES.find(item => item.id === language || item.id.split("_")[0] === language.split("_")[0]);
+        if (target) setTempTargetLanguage(current => current ?? target.id);
+    }, [i18n?.resolvedLanguage]);
     
     // Get shared profile directory from store
     const profileDirectory = useAppStore(state => state.profileDirectory);
+    const setSettingsOpen = useAppStore(state => state.setSettingsOpen);
     const setProfileDirectory = useAppStore(state => state.setProfileDirectory);
 
     // Reference to the translation service
@@ -220,6 +252,9 @@ export function TranslationTab({
                 if (process.env.NODE_ENV === 'development') {
                     console.log("Directory selected:", selected);
                 }
+
+                // Choosing a folder is the request to see what can be translated.
+                await handleScan(selected);
             }
         } catch (error) {
             console.error("Failed to select directory:", error);
@@ -232,8 +267,8 @@ export function TranslationTab({
     };
 
     // Scan for items
-    const handleScan = async () => {
-        if (!profileDirectory) {
+    const handleScan = async (directory = profileDirectory) => {
+        if (!directory) {
             setError(t('errors.selectProfileDirectoryFirst'));
             toast.error(t('errors.selectProfileDirectoryFirst', 'Please select a profile directory first'));
             return;
@@ -242,18 +277,11 @@ export function TranslationTab({
         try {
             setIsScanning(true);
             setError(null);
-            
-            // Use the profile directory path directly
-            const actualPath = profileDirectory;
+            setTranslationTargets([]);
+            setFilterText("");
+            setTranslationResults([]);
 
-            // Clear existing results after UI has updated
-            requestAnimationFrame(() => {
-                setTranslationTargets([]);
-                setFilterText("");
-                setTranslationResults([]);
-            });
-
-            await onScan(actualPath, tempTargetLanguage || undefined);
+            await onScan(directory, tempTargetLanguage || undefined);
         } catch (error) {
             console.error(`Failed to scan ${tabType}:`, error);
             const errorMessage = error instanceof Error ? error.message : String(error);
@@ -276,11 +304,9 @@ export function TranslationTab({
     };
 
     // Select all items
-    const handleSelectAll = (checked: boolean) => {
-        const updatedTargets = translationTargets.map(target => ({
-            ...target,
-            selected: checked
-        }));
+    const handleSelectAll = (rows: TranslationTarget[], checked: boolean) => {
+        const shown = new Set(rows);
+        const updatedTargets = translationTargets.map(target => shown.has(target) ? { ...target, selected: checked } : target);
 
         setTranslationTargets(updatedTargets);
     };
@@ -289,6 +315,8 @@ export function TranslationTab({
     const handleCancelTranslation = () => {
         // Set cancellation flag
         wasCancelledRef.current = true;
+        if (connection === "chatgpt") void invoke("chatgpt_cancel_translation").catch(() => {});
+        if (connection === "agy" || connection === "claude") void invoke("agent_cancel", { connection: false }).catch(() => {});
 
         // Provide immediate UI feedback
         setError(t('info.translationCancelled') || "Translation cancelled by user.");
@@ -296,10 +324,8 @@ export function TranslationTab({
         setProgress(0);
         setWholeProgress(0);
 
-        // Interrupt current job if available
-        if (currentJobId && translationServiceRef.current) {
-            translationServiceRef.current.interruptJob(currentJobId);
-        }
+        // Stop the current job and every job that has not started
+        translationServiceRef.current?.cancel();
 
         // Clear job reference
         setCurrentJobId(null);
@@ -316,8 +342,11 @@ export function TranslationTab({
         if (!profileDirectory) { setError(t('errors.selectProfileDirectoryFirst')); return; }
         setIsPreparing(true);
         try {
+            const active = await resolveConnection();
+            setConnection(active);
+            if (!await ensureConnected(active)) return;
             const targets = prepareTranslationTargets ? await prepareTranslationTargets(selected, tempTargetLanguage) : selected;
-            if (!targets.length) { setError(t('errors.allTargetsAlreadyTranslated', { language: tempTargetLanguage })); return; }
+            if (!targets.length) { setError(t('errors.allTargetsAlreadyTranslated', { language: languageName(tempTargetLanguage) })); return; }
             // Counting is advisory: unavailable counts never appear as zero.
             const itemCount = getTranslationItemCount ? await getTranslationItemCount(targets).catch(() => undefined) : undefined;
             const recommended = (itemCount ?? 0) >= 100 || targets.length >= 2;
@@ -341,32 +370,41 @@ export function TranslationTab({
             const targetLanguage = preview.language;
             if (confirmBeforeTranslate && !(await confirmBeforeTranslate(targetsToTranslate, targetLanguage))) return;
 
+            // A saved Batch always resumes through the API that accepted it.
+            const active = resumeId ? "api" : await resolveConnection();
+            if (!await ensureConnected(active)) { setPreview(null); return; }
+            const usesPlan = active !== "api";
+            const batch = useBatch && !usesPlan;
+
             // Get provider-specific API key
-            const provider = normalizeProvider(config.llm.provider);
-            let apiKey = config.llm.apiKeys?.[provider] || config.llm.apiKey || "";
-            if (!apiKey.trim()) apiKey = await invoke<string | null>('get_api_key_from_environment', { provider }).catch(() => null) || '';
-            if (!apiKey.trim()) {
+            const provider = apiProvider;
+            let apiKey = usesPlan ? "" : savedApiKey;
+            if (!usesPlan && !apiKey.trim()) apiKey = await invoke<string | null>('get_api_key_from_environment', { provider }).catch(() => null) || '';
+            if (!usesPlan && !apiKey.trim()) {
                 setError(t('errors.apiKeyNotConfigured'));
                 setTranslating(false);
                 return;
             }
             
-            const nextConfig = { ...config, llm: { ...config.llm, batchApiByProvider: { ...config.llm.batchApiByProvider, [provider]: useBatch } } };
-            await ConfigService.save(nextConfig);
-            useAppStore.getState().setConfig(nextConfig);
-            try { localStorage.setItem(`mml.translation-mode.${provider}`, String(useBatch)); } catch {}
+            if (!usesPlan) {
+                const nextConfig = { ...config, llm: { ...config.llm, batchApiByProvider: { ...config.llm.batchApiByProvider, [provider]: useBatch } } };
+                await ConfigService.save(nextConfig);
+                useAppStore.getState().setConfig(nextConfig);
+                try { localStorage.setItem(`mml.translation-mode.${provider}`, String(useBatch)); } catch {}
+            }
             wasCancelledRef.current = false;
             resetTranslationState();
             setTranslating(true);
             setProgress(0);
             setWholeProgress(0);
             setError(null);
-            setActiveBatch(useBatch);
+            setPlanError(null);
+            setActiveBatch(batch);
             setBatchPhase('preparing');
             setPreview(null);
 
             const sessionId = resumeId || await invoke<string>('generate_session_id');
-            if (useBatch && typeof indexedDB !== 'undefined') {
+            if (batch && typeof indexedDB !== 'undefined') {
                 const safeConfig = { ...config, llm: { ...config.llm, apiKey: '', apiKeys: {} } };
                 const saved = { id: sessionId, targets: targetsToTranslate, language: targetLanguage, directory: profileDirectory, config: safeConfig };
                 await recoveryWrite(`session:${tabType}`, saved);
@@ -374,13 +412,13 @@ export function TranslationTab({
             }
             // Create a translation service
             const translationService = new TranslationService({
-                recoverySessionId: useBatch && typeof indexedDB !== 'undefined' ? sessionId : undefined,
+                recoverySessionId: batch && typeof indexedDB !== 'undefined' ? sessionId : undefined,
                 onBatchProgress: ({ status }) => setBatchPhase(
                     ['submitting', 'validating', 'saving'].includes(status) ? status : 'processing'
                 ),
                 llmConfig: {
-                    provider,
-                    useBatchApi: useBatch,
+                    provider: active === "api" ? provider : active,
+                    useBatchApi: batch,
                     systemPrompt: config.llm.systemPrompt,
                     userPrompt: config.llm.userPrompt,
                     temperature: config.llm.temperature,
@@ -447,7 +485,8 @@ export function TranslationTab({
             const savedResults: TranslationResult[] = [];
             const collectResults = (result: TranslationResult) => {
                 savedResults.push(result);
-                if (useBatch) setBatchPhase("saving");
+                if (batch) setBatchPhase("saving");
+                if (result.errorCode && !result.errorCode.endsWith("_cancelled")) setPlanError(result.errorCode);
                 setTranslationResults(prev => [...prev, result]);
                 addTranslationResult({ ...result, sessionId });
             };
@@ -462,7 +501,7 @@ export function TranslationTab({
                 actualPath,
                 sessionId
             ).then(async () => {
-                if (useBatch && !wasCancelledRef.current && savedResults.length > 0 && savedResults.every(result => result.success) && typeof indexedDB !== 'undefined') {
+                if (batch && !wasCancelledRef.current && savedResults.length > 0 && savedResults.every(result => result.success) && typeof indexedDB !== 'undefined') {
                     await recoveryClearSession(`session:${tabType}`, sessionId);
                     setPendingRecovery(null);
                     setResumeId(undefined);
@@ -491,283 +530,59 @@ export function TranslationTab({
         }
     };
 
+    const previewUsesPlan = connection !== "api" && !resumeId;
+    const apiLabel = `${PROVIDER_DEFINITIONS[apiProvider].name} · ${config.llm.model ?? ""}`;
+    const isBusy = isScanning || isPreparing || isStarting || isTranslating;
+    const selectedCount = translationTargets.filter(target => target.selected).length;
+    const languageName = (id?: string) => config.translation.additionalLanguages?.find(lang => lang.id === id)?.name
+        ?? DEFAULT_LANGUAGES.find(lang => lang.id === id)?.name ?? id;
+
+    const isTranslated = !isTranslating && translationResults.some(result => result.success);
+    const step = isTranslated ? 3 : isTranslating || preview ? 2 : translationTargets.length > 0 && !isScanning ? 1 : 0;
+    const stepState = (index: number): StepState =>
+        index < step ? "done" : index > step ? "upcoming" : isScanning || isTranslating ? "busy" : "current";
+
     return (
-        <div className="space-y-4">
-            <div className="flex flex-col space-y-4 md:space-y-0 md:flex-row md:items-center md:justify-between">
-                <div className="flex flex-col space-y-4 md:space-y-0 md:flex-row md:items-center md:gap-2">
-                    <Button onClick={handleSelectDirectory} disabled={isScanning || isPreparing || isStarting || isTranslating}>
-                        {t(directorySelectLabel)}
-                    </Button>
-                    <Button
-                        onClick={handleScan}
-                        disabled={isScanning || isPreparing || isStarting || isTranslating || !profileDirectory}
-                        title={!profileDirectory ? t('errors.selectProfileDirectoryFirst') : ''}
-                        className={isScanning ? 'animate-pulse' : ''}
-                    >
-                        {isScanning && (
-                            <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin mr-2" />
-                        )}
-                        {isScanning ? t(scanningLabel) : t(scanButtonLabel)}
-                    </Button>
-                    <Button
-                        onClick={handlePreview}
-                        disabled={isScanning || isPreparing || isStarting || isTranslating || !recoveryLoaded || !!pendingRecovery || translationTargets.length === 0}
-                        className={isTranslating ? 'animate-pulse' : ''}
-                    >
-                        {isTranslating && (
-                            <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin mr-2" />
-                        )}
-                        {isPreparing ? t('translationStart.preparing') : isTranslating ? t('buttons.translating') : t('buttons.translate')}
-                    </Button>
-
-                    {/* Target Language Selector */}
-                    <div className="min-w-[200px] 2xl:min-w-[250px]">
-                        <TargetLanguageSelector
-                            labelKey="tabs.targetLanguage"
-                            availableLanguages={config.translation.additionalLanguages?.map((lang: {
-                                id: string,
-                                name: string
-                            }) => ({
-                                id: lang.id,
-                                code: lang.id,
-                                name: lang.name
-                            })) || []}
-                            selectedLanguage={tempTargetLanguage}
-                            globalLanguage=""
-                            onLanguageChange={setTempTargetLanguage}
-                        />
-                    </div>
-                </div>
-                {filterPlaceholder && (
-                    <div className="flex items-center gap-2 relative">
-                        <div className="relative w-[250px] 2xl:w-[350px]">
-                            <Search
-                                className="absolute left-2 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground"/>
-                            <Input
-                                placeholder={t(filterPlaceholder)}
-                                className="pl-8 w-full"
-                                disabled={isScanning || isPreparing || isStarting || isTranslating}
-                                value={filterText}
-                                onChange={(e) => setFilterText(e.target.value)}
-                            />
-                        </div>
-                    </div>
-                )}
-            </div>
-
+        <div className="flex min-h-0 flex-1 flex-col rounded-xl border bg-card shadow-sm">
+            <Stepper
+                label={t('workspace.steps')}
+                className="border-b px-4 py-3"
+                steps={['workspace.stepFolder', 'workspace.stepSelect', 'workspace.stepTranslate', 'translationStart.nextSteps']
+                    .map((key, index) => ({ title: t(key), state: stepState(index) }))}
+            />
             {profileDirectory && (
-                <div className="text-sm text-muted-foreground">
-                    {t('misc.selectedDirectory')} {profileDirectory}
+                <div className="flex items-center gap-2 border-b px-4 py-1.5">
+                    <FolderOpen className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                    <span className="min-w-0 flex-1 truncate text-sm" title={profileDirectory}>{profileDirectory}</span>
+                    <Button variant="outline" size="sm" onClick={handleSelectDirectory} disabled={isBusy}>{t('workspace.change')}</Button>
+                    {translationTargets.length > 0 && (
+                        <Button variant="outline" size="sm" onClick={() => handleScan()} disabled={isBusy}>
+                            <RefreshCw aria-hidden />{t('workspace.rescan')}
+                        </Button>
+                    )}
                 </div>
             )}
 
             {error && (
-                <div className="bg-destructive/20 text-destructive p-2 rounded animate-in fade-in-0 slide-in-from-top-2 duration-300">
-                    {error}
+                <div className="px-4 pt-3">
+                    <Alert variant="destructive"><CircleAlert aria-hidden /><AlertDescription>{error}</AlertDescription></Alert>
                 </div>
             )}
 
-            {isTranslating && (
-                <div className="space-y-2 animate-in fade-in-0 slide-in-from-top-2 duration-300">
-                    <div className="flex items-center justify-between">
-                        <div className="flex-1 mr-4 space-y-4">
-                            <div role="status" aria-live="polite" className="rounded-lg border p-3">
-                                <p className="font-medium">{activeBatch ? t(`translationStart.phase.${batchPhase}`) : t('translationStart.standard')}</p>
-                                {activeBatch && <p className="mt-1 text-sm text-muted-foreground">{t('translationStart.keepOpen')}</p>}
-                            </div>
-                            {(!activeBatch || batchPhase === 'saving') && <>
-                            {/* Job Progress - Single file progress */}
-                            <div>
-                                <Progress value={progress} className="h-2"/>
-                                <p className="text-sm 2xl:text-base text-muted-foreground">
-                                    {t(progressLabel)} {progress}%
-                                    {translationServiceRef.current?.getJob(currentJobId || '')?.currentFileName && (
-                                        <span className="ml-2">
-                      - {translationServiceRef.current?.getJob(currentJobId || '')?.currentFileName}
-                    </span>
-                                    )}
-                                </p>
-                            </div>
-
-                            {/* Whole Progress - Overall progress across all files */}
-                            <div>
-                                <Progress value={wholeProgress} className="h-2"/>
-                                <p className="text-sm 2xl:text-base text-muted-foreground">
-                                    {t('progress.wholeProgress')} {wholeProgress}%
-                                </p>
-                            </div>
-                            </>}
-                        </div>
-                        <div className="flex items-center gap-2">
-                            <LogButton variant="outline" size="sm"/>
-                            <Button
-                                variant="destructive"
-                                size="sm"
-                                onClick={handleCancelTranslation}
-                                disabled={!isTranslating}
-                            >
-                                {t('buttons.cancel')}
-                            </Button>
-                        </div>
-                    </div>
+            {isTranslated && !isScanning && (
+                <div className="px-4 pt-3">
+                    <Alert className="flex items-center gap-3 border-primary bg-primary/8 py-2">
+                        <CircleCheck className="shrink-0 translate-y-0 text-primary" aria-hidden />
+                        <AlertTitle className="flex-1">{t('completion.completed')}</AlertTitle>
+                        <Button variant="outline" size="sm" onClick={() => setCompletionDialogOpen(true)}>{t('workspace.showNextSteps')}</Button>
+                    </Alert>
                 </div>
             )}
 
-            <div className="border rounded-md">
-                <ScrollArea className="h-[60vh] min-h-[500px] 2xl:h-[70vh] 2xl:min-h-[600px]" orientation="both">
-                    <div className="w-max min-w-full">
-                        <Table>
-                            <TableHeader>
-                            <TableRow>
-                                <TableHead className="w-[50px] 2xl:w-[60px] sticky top-0 bg-background z-10">
-                                    <Checkbox
-                                        onCheckedChange={(checked) => handleSelectAll(!!checked)}
-                                        disabled={isScanning || isPreparing || isStarting || isTranslating || translationTargets.length === 0}
-                                    />
-                                </TableHead>
-                                {tableColumns.map((column) => (
-                                    <TableHead
-                                        key={column.key}
-                                        className={cn(
-                                            column.className,
-                                            "sticky top-0 bg-background z-10 cursor-pointer",
-                                            sortColumn === column.key ? "text-primary" : ""
-                                        )}
-                                        onClick={() => {
-                                            if (sortColumn === column.key) {
-                                                setSortDirection(sortDirection === "asc" ? "desc" : "asc");
-                                            } else {
-                                                setSortColumn(column.key);
-                                                setSortDirection("asc");
-                                            }
-                                        }}
-                                    >
-                                        <div className="flex items-center gap-1">
-                                            {t(column.label)}
-                                            {sortColumn === column.key && (
-                                                sortDirection === "asc" ?
-                                                    <ChevronUp className="h-4 w-4"/> :
-                                                    <ChevronDown className="h-4 w-4"/>
-                                            )}
-                                        </div>
-                                    </TableHead>
-                                ))}
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {translationTargets.length === 0 ? (
-                                <TableRow>
-                                    <TableCell colSpan={tableColumns.length + 1} className="text-center py-16">
-                                        {isScanning ? (
-                                            <div className="flex flex-col items-center gap-4 animate-in fade-in-0 duration-300">
-                                                <div className="relative">
-                                                    {/* Outer spinning ring */}
-                                                    <div className="absolute inset-0 rounded-full border-4 border-primary/20"></div>
-                                                    <div className="h-16 w-16 animate-spin rounded-full border-4 border-primary border-t-transparent transition-all duration-300"></div>
-                                                    
-                                                    {/* Inner pulsing circle */}
-                                                    <div className="absolute inset-2 animate-pulse rounded-full bg-primary/20"></div>
-                                                </div>
-                                                
-                                                <div className="w-96 space-y-3">
-                                                    <p className="text-lg 2xl:text-xl font-medium text-left truncate">
-                                                        {scanProgress?.currentFile ? 
-                                                            `Scanning: ${scanProgress.currentFile}` : 
-                                                            t(scanningForItemsLabel)
-                                                        }
-                                                    </p>
-                                                    <p className="text-sm 2xl:text-base text-muted-foreground text-center">
-                                                        {(scanProgress?.processedCount ?? 0) > 0 ? 
-                                                            scanProgress?.totalCount ? 
-                                                                `(${scanProgress.processedCount} / ${scanProgress.totalCount} files - ${Math.round((scanProgress.processedCount / scanProgress.totalCount) * 100)}%)` :
-                                                                `(${scanProgress?.processedCount} files)` : 
-                                                            t('misc.pleaseWait')
-                                                        }
-                                                    </p>
-                                                    
-                                                    {/* Small progress bar for scan progress - fixed width */}
-                                                    {scanProgress?.totalCount && (scanProgress?.processedCount ?? 0) > 0 && (
-                                                        <div className="w-80 mx-auto">
-                                                            <Progress 
-                                                                value={Math.round((scanProgress.processedCount / scanProgress.totalCount) * 100)} 
-                                                                className="h-1.5" 
-                                                            />
-                                                        </div>
-                                                    )}
-                                                </div>
-                                                
-                                                {/* Progress dots animation */}
-                                                <div className="flex gap-1">
-                                                    <div className="h-2 w-2 animate-bounce rounded-full bg-primary [animation-delay:-0.3s]"></div>
-                                                    <div className="h-2 w-2 animate-bounce rounded-full bg-primary [animation-delay:-0.15s]"></div>
-                                                    <div className="h-2 w-2 animate-bounce rounded-full bg-primary"></div>
-                                                </div>
-                                            </div>
-                                        ) : (
-                                            <p className="text-muted-foreground">{t(profileDirectory ? noItemsFoundLabel : 'errors.selectProfileDirectoryFirst')}</p>
-                                        )}
-                                    </TableCell>
-                                </TableRow>
-                            ) : (
-                                translationTargets
-                                    .filter(target =>
-                                        !filterText ||
-                                        target.name.toLowerCase().includes(filterText.toLowerCase()) ||
-                                        target.id.toLowerCase().includes(filterText.toLowerCase())
-                                    )
-                                    // 重複したtarget.idを検出して出力する
-                                    .map(target => {
-                                        const duplicateIds = translationTargets
-                                            .filter(t => t.id === target.id)
-                                            .length > 1;
-
-                                        if (duplicateIds && process.env.NODE_ENV === 'development') {
-                                            console.log(`重複したtarget.id: ${target.id} ${target.name}`);
-                                        }
-
-                                        return target;
-                                    })
-                                    .sort((a, b) => {
-                                        const aValue = a[sortColumn as keyof TranslationTarget];
-                                        const bValue = b[sortColumn as keyof TranslationTarget];
-
-                                        if (typeof aValue === 'string' && typeof bValue === 'string') {
-                                            return sortDirection === "asc"
-                                                ? aValue.localeCompare(bValue)
-                                                : bValue.localeCompare(aValue);
-                                        }
-
-                                        // Fallback for non-string values
-                                        return 0;
-                                    })
-                                    .map((target, index) => (
-                                        <TableRow key={`${target.id}-${index}`} className="animate-in fade-in-0 slide-in-from-bottom-2 duration-300" style={{ animationDelay: `${index * 50}ms` }}>
-                                            <TableCell>
-                                                <Checkbox
-                                                    checked={target.selected}
-                                                    onCheckedChange={(checked) => updateTranslationTarget(target, !!checked)}
-                                                    disabled={isScanning || isPreparing || isStarting || isTranslating}
-                                                />
-                                            </TableCell>
-                                            {tableColumns.map((column) => (
-                                                <TableCell key={`${target.id}-${column.key}`}
-                                                           className={column.className}>
-                                                    {column.render ? column.render(target, { targetLanguage: tempTargetLanguage ?? '', updateTarget: patch => setTranslationTargets(translationTargets.map(item => item.id === target.id && item.path === target.path ? { ...item, ...patch } : item)) }) : target[column.key as keyof TranslationTarget] as ReactNode}
-                                                </TableCell>
-                                            ))}
-                                        </TableRow>
-                                    ))
-                            )}
-                        </TableBody>
-                    </Table>
-                    </div>
-                </ScrollArea>
-            </div>
-
-            {pendingRecovery && !isTranslating && <div className="rounded-lg border p-4 space-y-2">
-                <p>{t('batchRecovery.available')}</p>
+            {pendingRecovery && !isTranslating && <div className="m-4 space-y-2 rounded-lg border border-primary p-4">
+                <p className="flex items-center gap-2 font-medium"><History className="size-4" aria-hidden />{t('batchRecovery.available')}</p>
                 <p className="text-xs text-muted-foreground break-all">{pendingRecovery.directory} · {pendingRecovery.language} · {pendingRecovery.config.llm.model}</p>
-                <Button disabled={isStarting} onClick={() => {
+                <Button className="mr-2" disabled={isStarting} onClick={() => {
                     const restored = { ...pendingRecovery.config, llm: { ...pendingRecovery.config.llm, apiKey: config.llm.apiKey, apiKeys: config.llm.apiKeys } };
                     useAppStore.getState().setConfig(restored);
                     useAppStore.getState().setProfileDirectory(pendingRecovery.directory);
@@ -785,43 +600,106 @@ export function TranslationTab({
                 }}>{t('batchRecovery.discard')}</Button>
                 <p className="text-xs text-muted-foreground">{t('batchRecovery.newRun')}</p>
             </div>}
-            <Dialog open={!!preview} onOpenChange={open => { if (!open && !isStarting) setPreview(null); }}>
-                <DialogContent className="sm:max-w-xl max-h-[90vh] overflow-y-auto">
-                    <DialogHeader>
-                        <DialogTitle>{t('translationStart.title')}</DialogTitle>
-                        <DialogDescription>{t('translationStart.summary', {
-                            count: preview?.targets.length ?? 0,
-                            language: config.translation.additionalLanguages?.find(lang => lang.id === preview?.language)?.name
-                                ?? DEFAULT_LANGUAGES.find(lang => lang.id === preview?.language)?.name ?? preview?.language
-                        })}</DialogDescription>
-                    </DialogHeader>
-                    <div className="space-y-4">
-                        {preview?.itemCount !== undefined && <p className="text-sm text-muted-foreground">{t('translationStart.items', { count: preview.itemCount })}</p>}
-                        <p className="text-xs text-muted-foreground">{config.llm.provider} · {config.llm.model}</p>
-                        <fieldset disabled={isStarting || !!resumeId} className="space-y-3">
-                            <legend className="mb-2 text-sm font-medium">{t('translationStart.method')}</legend>
-                            {[true, false].map(batch => (
-                                <label key={String(batch)} className={cn('flex cursor-pointer items-start gap-3 rounded-lg border p-4', useBatch === batch && 'border-primary bg-primary/5')}>
-                                    <input type="radio" name="translation-mode" className="mt-1 accent-primary" checked={useBatch === batch} onChange={() => setUseBatch(batch)} />
-                                    <span className="space-y-1">
-                                        <span className="block font-medium">{t(batch ? 'translationStart.batch' : 'translationStart.standard')}
-                                            {batch && preview?.recommended && <span className="ml-2 rounded bg-primary px-2 py-0.5 text-xs text-primary-foreground">{t('translationStart.recommended')}</span>}
-                                        </span>
-                                        <span className="block text-sm text-muted-foreground">{t(batch ? 'translationStart.batchHint' : 'translationStart.standardHint')}</span>
-                                    </span>
-                                </label>
-                            ))}
-                        </fieldset>
-                        {useBatch && <p className="rounded-md bg-amber-500/10 p-3 text-sm">{t('translationStart.keepOpen')}</p>}
-                        <p className="text-xs text-muted-foreground">{t('translationStart.remember')}</p>
-                        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+            {translationTargets.length > 0 && !isScanning ? <>
+                <div className="flex items-center justify-between gap-4 px-4 py-3">
+                    <p className="text-sm font-medium">{t('workspace.selected', { selected: selectedCount, total: translationTargets.length })}</p>
+                    {filterPlaceholder && (
+                        <div className="relative w-64">
+                            <Search className="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                            <Input
+                                placeholder={t(filterPlaceholder)}
+                                className="pl-8"
+                                disabled={isBusy}
+                                value={filterText}
+                                onChange={(e) => setFilterText(e.target.value)}
+                            />
+                        </div>
+                    )}
+                </div>
+                <TargetTable
+                    targets={translationTargets}
+                    columns={tableColumns}
+                    filterText={filterText}
+                    targetLanguage={tempTargetLanguage ?? ''}
+                    disabled={isBusy}
+                    onToggle={updateTranslationTarget}
+                    onToggleAll={handleSelectAll}
+                    onUpdate={(target, patch) => setTranslationTargets(translationTargets.map(item =>
+                        item.id === target.id && item.path === target.path ? { ...item, ...patch } : item))}
+                />
+            </> : (
+                <ScanState
+                    hasDirectory={!!profileDirectory}
+                    isScanning={isScanning}
+                    scanProgress={scanProgress}
+                    customFiles={tabType === 'custom-files'}
+                    scanningLabel={scanningLabel}
+                    emptyLabel={noItemsFoundLabel}
+                    selectLabel={directorySelectLabel}
+                    scanLabel={scanButtonLabel}
+                    disabled={isBusy}
+                    onSelect={handleSelectDirectory}
+                    onScan={() => handleScan()}
+                />
+            )}
+
+            <div className="rounded-b-xl border-t bg-muted/50 px-4 py-3">
+                {isTranslating ? (
+                    <TranslationProgress
+                        batchPhase={activeBatch ? batchPhase : undefined}
+                        progressLabel={progressLabel}
+                        progress={progress}
+                        wholeProgress={wholeProgress}
+                        currentFile={translationServiceRef.current?.getJob(currentJobId || '')?.currentFileName}
+                        onCancel={handleCancelTranslation}
+                    />
+                ) : (
+                    <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+                        <div className="w-56 space-y-1">
+                            <p className="text-xs text-muted-foreground">{t('tabs.targetLanguage')}</p>
+                            <TargetLanguageSelector
+                                labelKey="tabs.targetLanguage"
+                                availableLanguages={config.translation.additionalLanguages?.map(({ id, name }) => ({ id, code: id, name })) || []}
+                                selectedLanguage={tempTargetLanguage}
+                                globalLanguage=""
+                                onLanguageChange={setTempTargetLanguage}
+                            />
+                        </div>
+                        <div className="min-w-0 space-y-1">
+                            <p className="text-xs text-muted-foreground">{t('workspace.ai')}</p>
+                            <div className="flex h-9 items-center gap-2">
+                                <span className="truncate text-sm font-medium">{connection === "api" ? apiLabel : t(planLabels[connection])}</span>
+                                <Button variant="outline" size="sm" disabled={isBusy} onClick={() => setSettingsOpen(true)}>{t('workspace.change')}</Button>
+                            </div>
+                        </div>
+                        <Button
+                            size="lg"
+                            className="ml-auto min-w-40"
+                            onClick={handlePreview}
+                            disabled={isBusy || !recoveryLoaded || !!pendingRecovery || selectedCount === 0}
+                        >
+                            {isPreparing ? t('translationStart.preparing') : t('buttons.translate')}
+                        </Button>
                     </div>
-                    <DialogFooter>
-                        <Button variant="outline" disabled={isStarting} onClick={() => setPreview(null)}>{t('buttons.cancel')}</Button>
-                        <Button disabled={isStarting} onClick={handleTranslate}>{t(isStarting ? 'translationStart.preparing' : 'translationStart.start')}</Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+                )}
+            </div>
+
+            <StartTranslationDialog
+                open={!!preview}
+                count={preview?.targets.length ?? 0}
+                language={languageName(preview?.language)}
+                itemCount={preview?.itemCount}
+                aiLabel={previewUsesPlan ? t(planLabels[connection]) : apiLabel}
+                hint={tabType === 'mods' ? t('plan.packHint') : undefined}
+                batch={previewUsesPlan ? undefined : { enabled: useBatch, recommended: !!preview?.recommended, locked: !!resumeId, onChange: setUseBatch }}
+                error={error}
+                isStarting={isStarting}
+                onStart={handleTranslate}
+                onClose={() => setPreview(null)}
+            />
+
+            <ChatGPTConnectionDialog open={connectOpen} onOpenChange={setConnectOpen} onStart={() => { void handlePreview(); }} />
+            {agentDialog && <AgentConnectionDialog provider={agentDialog} onClose={() => setAgentDialog(null)} />}
 
             {/* Completion Dialog */}
             <CompletionDialog
@@ -829,6 +707,13 @@ export function TranslationTab({
                 onOpenChange={setCompletionDialogOpen}
                 results={translationResults}
                 hasError={!!error}
+                planError={planError}
+                onManagePlan={() => {
+                    if (planError === "chatgpt_usage_limit") { void openChatGPTUsage().catch(() => {}); return; }
+                    setCompletionDialogOpen(false);
+                    if (connection === "chatgpt") setConnectOpen(true);
+                    else if (connection !== "api") setAgentDialog(connection);
+                }}
                 totalItems={totalTargets}
                 completedItems={translationResults.length}
                 translationType={tabType}

@@ -1,4 +1,4 @@
-import { isRetranslationRequested } from "./translation-policy";
+import { normalizeLanguageId, isRetranslationRequested } from "./translation-policy";
 
 export interface QuestTextSpan {
   key: string;
@@ -66,6 +66,46 @@ export function getDirectQuestBackupPath(sourcePath: string): string {
   return sourcePath + ".mml-original.bak";
 }
 
+/** Records which language a quest file was translated into in place, and what was written. */
+export function getDirectQuestMarkerPath(sourcePath: string): string {
+  return sourcePath + ".mml-language";
+}
+
+function fingerprint(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < text.length; index++) hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193);
+  return `${text.length}-${(hash >>> 0).toString(16)}`;
+}
+
+export function createDirectQuestMarker(language: string, translated: string): string {
+  return JSON.stringify({ language: normalizeLanguageId(language), fingerprint: fingerprint(translated) });
+}
+
+function directQuestValues(path: string, source: string): string[] {
+  const { content } = /\.json$/i.test(path) ? extractBetterQuestJsonText(source)
+    : /\.lang$/i.test(path) ? extractJavaLangText(source) : extractQuestText(source);
+  return Object.values(content);
+}
+
+/**
+ * Tell a quest file translated in place from its original, and from a newer original that a modpack
+ * update put back: that one still has mostly the texts of the old backup, and must not be replaced by it.
+ */
+export function resolveDirectQuest(path: string, current: string, backup?: string, marker?: string):
+  { source: string; language?: string; updated?: boolean } {
+  if (backup === undefined || current === backup) return { source: current };
+  let saved: { language?: unknown; fingerprint?: unknown } = {};
+  try { saved = JSON.parse(marker ?? "{}") ?? {}; } catch { /* A damaged marker only means that the language is unknown. */ }
+  const language = typeof saved.language === "string" ? saved.language : undefined;
+  if (saved.fingerprint === fingerprint(current)) return { source: backup, language };
+  try {
+    const originals = new Set(directQuestValues(path, backup));
+    const values = directQuestValues(path, current);
+    if (values.filter(value => originals.has(value)).length * 2 > values.length) return { source: current, updated: true };
+  } catch { /* An unreadable file is restored from its backup. */ }
+  return { source: backup, language };
+}
+
 function isDirectBetterQuestSource(sourcePath: string): boolean {
   return /[\\/]config[\\/]betterquesting[\\/]DefaultQuests(?:\.lang|\.json)$/i.test(sourcePath)
     || /[\\/]config[\\/]betterquesting[\\/]DefaultQuests[\\/].+\.json$/i.test(sourcePath);
@@ -75,12 +115,10 @@ function isDirectBetterQuestSource(sourcePath: string): boolean {
 export async function filterExistingQuestTranslations<T extends { path: string; forceTranslationLanguage?: string }>(
   targets: T[],
   targetLanguage: string,
-  fileExists: (path: string) => Promise<boolean>
+  hasTranslation: (path: string) => Promise<boolean>
 ): Promise<T[]> {
   const exists = await Promise.all(targets.map((target) =>
-    isRetranslationRequested(target, targetLanguage) || isDirectQuestSource(target.path)
-      ? false
-      : fileExists(getQuestOutputPath(target.path, targetLanguage))
+    isRetranslationRequested(target, targetLanguage) ? false : hasTranslation(target.path)
   ));
   return targets.filter((_, index) => !exists[index]);
 }

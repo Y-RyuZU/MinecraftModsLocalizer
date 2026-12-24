@@ -6,6 +6,7 @@ test('settings retain API keys, prompts, zero values and disabled options across
   config.llm.apiKeys = { google: 'synthetic-google', openai: 'synthetic-openai' };
   config.llm.batchApiByProvider = { openai: true, anthropic: false, gemini: true };
   config.llm.temperature = 0;
+  config.llm.modelOverride = true;
   config.llm.maxRetries = 0;
   config.llm.systemPrompt = 'Custom system prompt';
   config.llm.userPrompt = '{{content}}';
@@ -15,12 +16,24 @@ test('settings retain API keys, prompts, zero values and disabled options across
   expect(convertFromSnakeCase(convertToSnakeCase(config))).toEqual({ ...config, llm: { ...config.llm, apiKey: 'synthetic-openai', apiKeys: { openai: 'synthetic-openai', anthropic: '', gemini: 'synthetic-google' } } });
 });
 
-test('only retired built-in model defaults migrate', () => {
-  for (const [provider, model] of [['google', 'gemini-1.5-flash'], ['anthropic', 'claude-3-5-haiku-20241022']] as const) {
+test('previous defaults migrate while explicitly selected models and custom endpoints are preserved', () => {
+  for (const [provider, model] of [
+    ['openai', 'gpt-4o-mini'],
+    ['anthropic', 'claude-3-5-haiku-20241022'],
+    ['anthropic', 'claude-haiku-4-5-20251001'],
+    ['google', 'gemini-1.5-flash'],
+    ['google', 'gemini-3.5-flash-lite'],
+  ] as const) {
     const llm = { ...DEFAULT_CONFIG.llm, provider, model };
     expect(migrateRetiredDefaultModel(llm).model).toBe(DEFAULT_MODELS[provider]);
+    expect(migrateRetiredDefaultModel({ ...llm, modelOverride: true }).model).toBe(model);
     expect(migrateRetiredDefaultModel({ ...llm, baseUrl: 'https://example.invalid' }).model).toBe(model);
     expect(migrateRetiredDefaultModel({ ...llm, model: 'custom-model' }).model).toBe('custom-model');
   }
+});
+
+test('following the default adopts updates regardless of the previously saved model ID', () => {
+  const llm = { ...DEFAULT_CONFIG.llm, model: 'past-default', modelOverride: false };
+  expect(migrateRetiredDefaultModel(llm)).toMatchObject({ model: DEFAULT_MODELS.openai, modelOverride: false });
 });
 

@@ -56,5 +56,5 @@ test('skips an existing translated locale before submitting work', async () => {
   const target = { id: 'quests', name: 'en_us.json', path: '/test/modpack/kubejs/assets/kubejs/lang/en_us.json', type: 'ftb' as const, selected: true };
   const exists = jest.fn().mockResolvedValue(true);
   expect(await filterExistingQuestTranslations([target], 'ja_jp', exists)).toEqual([]);
-  expect(exists).toHaveBeenCalledWith('/test/modpack/kubejs/assets/kubejs/lang/ja_jp.json');
+  expect(exists).toHaveBeenCalledWith(target.path);
 });

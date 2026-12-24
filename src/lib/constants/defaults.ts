@@ -8,6 +8,23 @@
 // ============================================
 export { DEFAULT_MODELS, DEFAULT_API_URLS } from "../types/config";
 
+/** Models offered next to the default; any other ID can be typed in. */
+export const API_MODEL_CHOICES = {
+  openai: ["gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"],
+  anthropic: ["claude-sonnet-5-6", "claude-opus-5-6"],
+  gemini: ["gemini-3.5-flash-lite", "gemini-helium", "gemini-4-neon", "gemini-4-carbon"],
+} as const;
+
+/** Models that reject or ignore sampling parameters such as temperature. */
+export function usesModelSamplingDefaults(provider: string, model: string): boolean {
+  switch (provider) {
+    case "openai": return /^(?:gpt-[56]|o[1-9])(?:[.-]|$)/i.test(model);
+    case "anthropic": return /^claude-(?:haiku|sonnet|opus|fable|mythos)-5(?:-|$)/.test(model);
+    case "gemini": return /^(?:models\/)?gemini-(?:3\.|4|helium)/.test(model);
+    default: return false;
+  }
+}
+
 export const DEFAULT_PROVIDER = "openai";
 
 // ============================================

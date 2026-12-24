@@ -1,8 +1,9 @@
 import { DEFAULT_PROMPT_TEMPLATE, LLMConfig, TranslationBatchProgress, TranslationRequest, TranslationResponse } from "../types/llm";
 import { DEFAULT_MODELS, DEFAULT_API_CONFIG } from "../types/config";
+import { usesModelSamplingDefaults } from "../constants/defaults";
 import { BaseLLMAdapter } from "./base-llm-adapter";
 import { invoke } from "@tauri-apps/api/core";
-import { GoogleGenAI, HarmCategory, HarmBlockThreshold } from "@google/genai/web";
+import { GoogleGenAI, HarmCategory, HarmBlockThreshold, ThinkingLevel } from "@google/genai/web";
 
 /**
  * Gemini API Adapter
@@ -13,7 +14,7 @@ export class GeminiAdapter extends BaseLLMAdapter {
   public id = "gemini";
   
   /** Display name for the adapter */
-  public name = "Google Gemini";
+  public name = "Google";
   
   /** Whether the adapter requires an API key */
   public requiresApiKey = true;
@@ -99,7 +100,8 @@ export class GeminiAdapter extends BaseLLMAdapter {
           contents: userPrompt,
           config: {
             systemInstruction: systemPrompt,
-            ...(!model.startsWith("gemini-3.") && {
+            ...(/^(?:models\/)?gemini-(?:4|helium)/.test(model) && { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }),
+            ...(!usesModelSamplingDefaults("gemini", model) && {
               temperature: this.config.temperature ?? DEFAULT_API_CONFIG.temperature
             }),
             // Do not impose an application-side cap that can truncate large JSON batches.
@@ -195,7 +197,8 @@ export class GeminiAdapter extends BaseLLMAdapter {
       contents: [{ role: "user" as const, parts: [{ text: this.formatUserPrompt(request.content, request.targetLanguage) }] }],
       config: {
         systemInstruction: this.getSystemPrompt(request.targetLanguage, request.systemPromptSupplement),
-        ...(!model.startsWith("gemini-3.") && {
+        ...(/^(?:models\/)?gemini-(?:4|helium)/.test(model) && { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }),
+            ...(!usesModelSamplingDefaults("gemini", model) && {
           temperature: this.config.temperature ?? DEFAULT_API_CONFIG.temperature
         }),
         responseMimeType: "application/json",

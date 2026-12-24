@@ -1,5 +1,6 @@
 "use client";
 
+import { TargetName } from "@/components/tabs/common/target-table";
 import { useAppStore } from "@/lib/store";
 import { TranslationResult, TranslationTarget } from "@/lib/types/minecraft";
 import { FileService } from "@/lib/services/file-service";
@@ -8,6 +9,7 @@ import { TranslationService } from "@/lib/services/translation-service";
 import { applyCustomJsonTranslations, extractCustomJsonText } from "@/lib/services/custom-json";
 import { applyQuestTranslations, extractQuestText } from "@/lib/services/quest-text";
 import { addToTranslationBatch, createTranslationBatch, restoreBatchedTranslations } from "@/lib/services/translation-batch";
+import { subscriptionErrorCode } from "@/lib/types/subscription";
 import { TranslationTab } from "@/components/tabs/common/translation-tab";
 
 export function CustomFilesTab() {
@@ -148,6 +150,7 @@ export function CustomFilesTab() {
     }
 
     let translatedBatch: Record<string, string> = {};
+    let failure: { errorCode?: string } = {};
     if (Object.keys(batch.content).length > 0) {
       const job = translationService.createJob(batch.content, targetLanguage, `${selectedTargets.length} custom files`);
       setCurrentJobId(job.id);
@@ -158,6 +161,7 @@ export function CustomFilesTab() {
       } catch (error) {
         console.error("Failed to translate the shared custom-file batch", error);
       }
+      failure = subscriptionErrorCode(translationService, job);
       setCompletedChunks(job.chunks.filter((chunk) => chunk.status === "completed").length);
     } else {
       setTotalChunks(0);
@@ -193,6 +197,7 @@ export function CustomFilesTab() {
           content: {},
           outputPath: file.outputPath,
           success: false,
+          ...failure,
         });
       }
       setWholeProgress(Math.round(((index + 1) / Math.max(1, prepared.length)) * 100));
@@ -215,18 +220,11 @@ export function CustomFilesTab() {
       progressLabel="progress.translatingFiles"
       noItemsSelectedError="errors.noFilesSelected"
       noItemsFoundLabel="tables.noFilesFound"
-      scanningForItemsLabel="tables.scanningForFiles"
       directorySelectLabel="buttons.selectDirectory"
       filterPlaceholder="filters.filterFiles"
       tableColumns={[
-        { key: "name", label: "tables.fileName" },
-        { key: "type", label: "tables.type", render: renderFileType },
-        { 
-          key: "relativePath", 
-          label: "tables.path", 
-          className: "truncate max-w-[300px]",
-          render: (target) => target.relativePath || target.path
-        }
+        { key: "name", label: "tables.fileName", className: "w-full max-w-0", render: (target) => <TargetName name={target.name} detail={target.relativePath || target.path} /> },
+        { key: "type", label: "tables.type", className: "whitespace-nowrap", render: renderFileType }
       ]}
       config={config}
       translationTargets={customFilesTranslationTargets}

@@ -77,21 +77,21 @@ export function Header({ onDebugLogClick, onHistoryClick }: HeaderProps) {
   
   return (
     <>
-      <header className="sticky top-0 z-40 w-full border-b bg-background">
-        <div className="container max-w-5xl 2xl:max-w-7xl mx-auto px-4 xl:px-6 2xl:px-8 flex h-16 2xl:h-20 items-center justify-between">
+      <header className="shrink-0 border-b bg-card">
+        <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between px-6 2xl:max-w-[1600px]">
           <div className="flex items-center gap-2 2xl:gap-3">
-            <h1 className="text-xl 2xl:text-2xl font-bold">
+            <h1 className="text-lg font-bold">
               {mounted ? t('app.title') : 'Minecraft Mods Localizer'}
             </h1>
           </div>
-          <div className="flex items-center gap-4">
-            <Button variant="outline" onClick={async () => {
+          <div className="flex items-center gap-1">
+            <Button variant="ghost" onClick={async () => {
               const url = `https://github.com/Y-RyuZU/MinecraftModsLocalizer/blob/main/docs/${i18n.language.startsWith('ja') ? 'ja/' : ''}getting-started.md`;
               try {
                 if (isTauri()) await invoke('open_external_url', { url });
                 else window.open(url, '_blank', 'noopener,noreferrer');
               } catch { toast.error(t('translationStart.openFailed')); }
-            }}>{t('header.guide')}</Button>
+            }}>{mounted ? t('header.guide') : 'How to use'}</Button>
             <UpdateNotificationButton
               hasUpdate={updateInfo?.updateAvailable || false}
               onClick={handleUpdateClick}

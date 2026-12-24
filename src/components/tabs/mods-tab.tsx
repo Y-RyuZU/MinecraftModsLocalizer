@@ -1,5 +1,6 @@
 "use client";
 
+import { TargetName } from "@/components/tabs/common/target-table";
 import { useAppStore } from "@/lib/store";
 import { ModInfo, LangFile, TranslationResult, TranslationTarget } from "@/lib/types/minecraft";
 import { FileService } from "@/lib/services/file-service";
@@ -8,7 +9,7 @@ import { TranslationTab } from "@/components/tabs/common/translation-tab";
 import { invoke } from "@tauri-apps/api/core";
 import { RetranslationControl } from "@/components/tabs/common/retranslation-control";
 import { isRetranslationRequested } from "@/lib/services/translation-policy";
-import { applyStructuredJsonTranslations, groupEnglishLangFilesByNamespace, hasNamespaceLanguage, hasResourcePackLanguage, indexResourcePackLanguageFiles, hasExistingModTranslation, shouldTranslateMod } from "@/lib/services/mod-language";
+import { addResourcePackLanguages, applyStructuredJsonTranslations, groupEnglishLangFilesByNamespace, hasNamespaceLanguage, hasResourcePackLanguage, indexResourcePackLanguageFiles, hasExistingModTranslation, shouldTranslateMod } from "@/lib/services/mod-language";
 
 export function ModsTab() {
 
@@ -230,6 +231,8 @@ export function ModsTab() {
       setCurrentJobId(jobs[0].id);
     }
 
+    const written: { resourceNamespace: string; fileExtension: "json" | "lang" }[] = [];
+
     // Use the shared translation runner
     const { runTranslationJobs } = await import("@/lib/services/translation-runner");
     try {
@@ -256,6 +259,7 @@ export function ModsTab() {
             outputPath,
             job.fileExtension
           );
+          written.push(job);
         },
         onResult: addTranslationResult,
         onJobStart: async (job) => {
@@ -279,6 +283,7 @@ export function ModsTab() {
         }
       });
     } finally {
+      setModTranslationTargets(addResourcePackLanguages(useAppStore.getState().modTranslationTargets, written, targetLanguage));
       setTranslating(false);
     }
   };
@@ -291,21 +296,13 @@ export function ModsTab() {
       progressLabel="progress.translatingMods"
       noItemsSelectedError="errors.noModsSelected"
       noItemsFoundLabel="tables.noModsFound"
-      scanningForItemsLabel="tables.scanningForMods"
       filterPlaceholder="filters.filterMods"
       tableColumns={[
-        { key: "name", label: "tables.modName" },
-        { key: "id", label: "tables.modId" },
-        {
-          key: "relativePath",
-          label: "tables.path",
-          className: "truncate max-w-[300px]",
-          render: (target) => target.relativePath || target.path
-        },
+        { key: "name", label: "tables.modName", className: "w-full max-w-0", render: (target) => <TargetName name={target.name} detail={`${target.id} · ${target.relativePath || target.path}`} /> },
         {
           key: "forceTranslation",
           label: "tables.existingTranslation",
-          className: "min-w-[260px]",
+          className: "whitespace-nowrap",
           render: (target, { targetLanguage, updateTarget }) => <RetranslationControl target={target} targetLanguage={targetLanguage} updateTarget={updateTarget} disabled={isTranslating} hasExistingTranslation={hasExistingModTranslation} />
         }
       ]}

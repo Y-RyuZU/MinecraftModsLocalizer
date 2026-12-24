@@ -183,7 +183,7 @@ describe('TranslationService', () => {
   });
 
   describe('Content Processing', () => {
-    test('retries the original chunk when a provider batch response has invalid JSON shape', async () => {
+    test('asks again only for the entries a provider batch response left out', async () => {
       const source = { first: 'First source', second: 'Second source' };
       const batchConfig: LLMConfig = {
         provider: 'mock',
@@ -206,11 +206,12 @@ describe('TranslationService', () => {
       }]);
 
       expect(results).toEqual([{
-        translatedContent: { first: 'Retry: First source', second: 'Retry: Second source' }
+        translatedContent: { first: 'First translated', second: 'Retry: Second source' }
       }]);
       expect(mockAdapter.translateBatch).toHaveBeenCalledTimes(1);
       expect(mockAdapter.translate).toHaveBeenCalledTimes(1);
-      expect(mockAdapter.translate.mock.calls[0][0].content).toEqual(source);
+      expect(mockAdapter.translate.mock.calls[0][0].content).toEqual({ second: 'Second source' });
+      expect(mockAdapter.translate.mock.calls[0][0].systemPromptSupplement).toContain('"second": missing');
     });
 
     test('accepts structurally valid batch JSON without a second quality heuristic', async () => {
@@ -293,18 +294,18 @@ describe('TranslationService', () => {
   });
 
   describe('Error Handling', () => {
-    test('retries a malformed JSON response with the unchanged original chunk', async () => {
+    test('keeps the valid entries of a malformed response and asks for the rest', async () => {
       const source = { one: 'First', two: 'Second' };
       mockAdapter.translate
         .mockResolvedValueOnce({ content: { one: '日本語:First' }, metadata: { tokensUsed: 10, timeTaken: 100 } })
-        .mockResolvedValueOnce({ content: { one: '日本語:First', two: '日本語:Second' }, metadata: { tokensUsed: 10, timeTaken: 100 } });
+        .mockResolvedValueOnce({ content: { two: '日本語:Second' }, metadata: { tokensUsed: 10, timeTaken: 100 } });
       const translated = await translationService.translateChunk(source, 'ja_jp', 'adaptive-split-test');
 
       expect(translated).toEqual({
         one: '日本語:First', two: '日本語:Second'
       });
       expect(mockAdapter.translate).toHaveBeenCalledTimes(2);
-      expect(mockAdapter.translate.mock.calls.map(([request]) => request.content)).toEqual([source, source]);
+      expect(mockAdapter.translate.mock.calls.map(([request]) => request.content)).toEqual([source, { two: 'Second' }]);
       expect(mockAdapter.translate.mock.calls[1][0].systemPromptSupplement).toContain('previous response was invalid');
     });
 

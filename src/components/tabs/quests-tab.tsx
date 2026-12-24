@@ -1,5 +1,6 @@
 "use client";
 
+import { TargetName } from "@/components/tabs/common/target-table";
 import { RetranslationControl } from "@/components/tabs/common/retranslation-control";
 import { useAppTranslation } from "@/lib/i18n";
 import { useAppStore } from "@/lib/store";
@@ -8,6 +9,8 @@ import { getRelativePath } from "@/lib/utils/path-utils";
 import { FileService } from "@/lib/services/file-service";
 import { getQuestDisplayName } from "@/lib/services/quest-display";
 import { TranslationService } from "@/lib/services/translation-service";
+import { subscriptionErrorCode } from "@/lib/types/subscription";
+import { isRetranslationRequested, normalizeLanguageId } from "@/lib/services/translation-policy";
 import { TranslationTab } from "@/components/tabs/common/translation-tab";
 import {
   applyBetterQuestJsonTranslations,
@@ -19,25 +22,35 @@ import {
   extractJsonLangText,
   extractQuestText,
   filterExistingQuestTranslations,
+  createDirectQuestMarker,
   getDirectQuestBackupPath,
+  getDirectQuestMarkerPath,
   getQuestOutputPath,
   getQuestSourceCacheKey,
   isDirectQuestSource,
+  resolveDirectQuest,
   type QuestTextBundle
 } from "@/lib/services/quest-text";
+
+const fileExists = (path: string) => FileService.invoke<boolean>("file_exists", { path });
+
+async function readDirectQuest(path: string) {
+  const readIfPresent = async (file: string) => await fileExists(file) ? FileService.readTextFile(file) : undefined;
+  const backup = await readIfPresent(getDirectQuestBackupPath(path));
+  return {
+    backup,
+    ...resolveDirectQuest(path, await FileService.readTextFile(path), backup, await readIfPresent(getDirectQuestMarkerPath(path)))
+  };
+}
 
 async function readQuestFile(target: TranslationTarget) {
         const normalizedPath = target.path.replace(/\\/g, "/").toLowerCase();
         const isBetterQuestData = target.type === "better" && /\/config\/betterquesting\/(?:defaultquests\.json|defaultquests\/.*\.json)$/.test(normalizedPath);
         const isJsonLang = target.path.toLowerCase().endsWith(".json") && !isBetterQuestData;
         const isJavaLang = target.path.toLowerCase().endsWith(".lang");
-        let source = await FileService.readTextFile(target.path);
-        if (isDirectQuestSource(target.path)) {
-          const backupPath = getDirectQuestBackupPath(target.path);
-          if (await FileService.invoke<boolean>("file_exists", { path: backupPath })) {
-            source = await FileService.readTextFile(backupPath);
-          }
-        }
+        const source = isDirectQuestSource(target.path)
+          ? (await readDirectQuest(target.path)).source
+          : await FileService.readTextFile(target.path);
         const questText: QuestTextBundle = isBetterQuestData
           ? extractBetterQuestJsonText(source)
           : isJsonLang
@@ -48,10 +61,10 @@ async function readQuestFile(target: TranslationTarget) {
   return { source, questText, isJsonLang, isJavaLang, isBetterQuestData };
 }
 
-function hasExistingQuestTranslation(target: TranslationTarget, language: string) {
-  return isDirectQuestSource(target.path)
-    ? false
-    : FileService.invoke<boolean>("file_exists", { path: getQuestOutputPath(target.path, language) });
+async function hasExistingQuestTranslation({ path }: Pick<TranslationTarget, "path">, language: string) {
+  if (!isDirectQuestSource(path)) return fileExists(getQuestOutputPath(path, language));
+  if (!(await fileExists(getDirectQuestBackupPath(path)))) return false;
+  return (await readDirectQuest(path)).language === normalizeLanguageId(language);
 }
 
 export function QuestsTab() {
@@ -277,7 +290,9 @@ export function QuestsTab() {
       recordProgress(batchChunks.length);
     }
 
+    const written = new Set<string>();
     for (let i = 0; i < prepared.length; i++) {
+      if (translationService.isCancelled) break;
       const { target, source, questText, isJsonLang, isJavaLang, isBetterQuestData, localCacheKeys, jobCacheKeys, job, error: preparationError } = prepared[i];
       setProgress(Math.round((i / prepared.length) * 100));
 
@@ -327,14 +342,19 @@ export function QuestsTab() {
         // Write a language-specific output; never overwrite the English source.
         const outputPath = getQuestOutputPath(target.path, targetLanguage);
 
-        if (outputPath === target.path && isDirectQuestSource(target.path)) {
+        const inPlace = outputPath === target.path && isDirectQuestSource(target.path);
+        if (inPlace) {
           const backupPath = getDirectQuestBackupPath(target.path);
-          if (!(await FileService.invoke<boolean>("file_exists", { path: backupPath }))) {
-            await FileService.writeTextFile(backupPath, await FileService.readTextFile(target.path));
-          }
+          const { backup, updated } = await readDirectQuest(target.path);
+          if (updated && backup !== undefined) await FileService.writeTextFile(`${backupPath}.old`, backup);
+          if (updated || backup === undefined) await FileService.writeTextFile(backupPath, source);
         }
-        
+
         await FileService.writeTextFile(outputPath, translatedText);
+        if (inPlace) {
+          await FileService.writeTextFile(getDirectQuestMarkerPath(target.path), createDirectQuestMarker(targetLanguage, translatedText));
+        }
+        written.add(target.path);
         
         // Add translation result with proper success determination
         addTranslationResult({
@@ -346,6 +366,7 @@ export function QuestsTab() {
           success: !completedJob || completedJob.status === "completed"
         });
       } catch (error) {
+        if (translationService.isCancelled) break;
         console.error(`Failed to translate quest: ${target.name}`, error);
         // Add failed translation result
         addTranslationResult({
@@ -354,11 +375,19 @@ export function QuestsTab() {
           targetLanguage: targetLanguage,
           content: {},
           outputPath: "",
-          success: false
+          success: false,
+          ...subscriptionErrorCode(translationService, job)
         });
         
         if (!job) incrementCompletedChunks();
       }
+    }
+
+    // "Translate again" was carried out, so the next run must not repeat it.
+    if (written.size) {
+      setQuestTranslationTargets(useAppStore.getState().questTranslationTargets.map(target =>
+        written.has(target.path) && isRetranslationRequested(target, targetLanguage)
+          ? { ...target, forceTranslationLanguage: undefined } : target));
     }
 
     // Clear the job ID
@@ -384,21 +413,14 @@ export function QuestsTab() {
       progressLabel="progress.translatingQuests"
       noItemsSelectedError="errors.noQuestsSelected"
       noItemsFoundLabel="tables.noQuestsFound"
-      scanningForItemsLabel="tables.scanningForQuests"
       filterPlaceholder="filters.filterQuests"
       tableColumns={[
-        { key: "name", label: "tables.questName" },
-        { key: "type", label: "tables.type", render: renderQuestType },
-        {
-          key: "relativePath",
-          label: "tables.path",
-          className: "truncate max-w-[300px]",
-          render: (target) => target.relativePath || target.path
-        },
+        { key: "name", label: "tables.questName", className: "w-full max-w-0", render: (target) => <TargetName name={target.name} detail={target.relativePath || target.path} /> },
+        { key: "type", label: "tables.type", className: "whitespace-nowrap", render: renderQuestType },
         {
           key: "forceTranslation",
           label: "tables.existingTranslation",
-          className: "min-w-[260px]",
+          className: "whitespace-nowrap",
           render: (target, { targetLanguage, updateTarget }) => <RetranslationControl hasExistingTranslation={hasExistingQuestTranslation} target={target} targetLanguage={targetLanguage} updateTarget={updateTarget} disabled={isTranslating} />
         }
       ]}
@@ -414,7 +436,7 @@ export function QuestsTab() {
         const filteredTargets = await filterExistingQuestTranslations(
           targets,
           targetLanguage,
-          (path) => FileService.invoke<boolean>("file_exists", { path })
+          (path) => hasExistingQuestTranslation({ path }, targetLanguage)
         );
         if (filteredTargets.length !== targets.length) {
           console.info(`Skipped ${targets.length - filteredTargets.length} quest files with existing ${targetLanguage} translations`);

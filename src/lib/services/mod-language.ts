@@ -137,6 +137,30 @@ export function hasResourcePackLanguage(
     ?.some((available) => normalizeLanguageId(available) === normalizeLanguageId(targetLanguage)) ?? false;
 }
 
+/** Record files just written to the resource pack, so that they show as translated and are not translated again. */
+export function addResourcePackLanguages(
+  targets: TranslationTarget[],
+  written: { resourceNamespace: string; fileExtension: "json" | "lang" }[],
+  targetLanguage: string
+): TranslationTarget[] {
+  if (written.length === 0) return targets;
+  const language = normalizeLanguageId(targetLanguage);
+  return targets.map(target => {
+    const languages = { ...target.resourcePackLanguagesByNamespaceAndFormat };
+    for (const { resourceNamespace, fileExtension } of written) {
+      const formats = languages[resourceNamespace];
+      languages[resourceNamespace] = {
+        ...formats,
+        [fileExtension]: [...new Set([...(formats?.[fileExtension] ?? []), language])]
+      };
+    }
+    const updated = { ...target, resourcePackLanguagesByNamespaceAndFormat: languages };
+    return hasExistingModTranslation(updated, language) && isRetranslationRequested(target, language)
+      ? { ...updated, forceTranslationLanguage: undefined }
+      : updated;
+  });
+}
+
 /** Select missing locale keys and values that are still identical to their English source. */
 export function getUntranslatedLanguageEntries(
   source: Record<string, string>,
@@ -200,12 +224,7 @@ export function shouldTranslateMod(
   return !target.availableLanguages?.some((available) => normalizeLanguageId(available) === language);
 }
 
+/** Whether translating this mod would be skipped, because every one of its files already has the language. */
 export function hasExistingModTranslation(target: TranslationTarget, language: string): boolean {
-  const languages = [
-    ...(target.availableLanguages || []),
-    ...Object.values(target.availableLanguagesByNamespace || {}).flat(),
-    ...Object.values(target.availableLanguagesByNamespaceAndFormat || {}).flatMap(formats => Object.values(formats).flat()),
-    ...Object.values(target.resourcePackLanguagesByNamespaceAndFormat || {}).flatMap(formats => Object.values(formats).flat())
-  ];
-  return languages.some(available => normalizeLanguageId(available) === normalizeLanguageId(language));
+  return !shouldTranslateMod({ ...target, forceTranslationLanguage: undefined }, language);
 }

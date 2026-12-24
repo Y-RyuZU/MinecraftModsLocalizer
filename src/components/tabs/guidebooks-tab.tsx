@@ -1,12 +1,14 @@
 "use client";
 
+import { TargetName } from "@/components/tabs/common/target-table";
 import { useAppStore } from "@/lib/store";
 import { LangFile, PatchouliBook, TranslationResult, TranslationTarget } from "@/lib/types/minecraft";
 import { FileService } from "@/lib/services/file-service";
 import { TranslationService } from "@/lib/services/translation-service";
 import { TranslationTab } from "@/components/tabs/common/translation-tab";
 import { invoke } from "@tauri-apps/api/core";
-import { shouldTranslateMod } from "@/lib/services/mod-language";
+import { RetranslationControl } from "@/components/tabs/common/retranslation-control";
+import { hasExistingModTranslation, shouldTranslateMod } from "@/lib/services/mod-language";
 
 export function GuidebooksTab() {
   const {
@@ -166,6 +168,9 @@ export function GuidebooksTab() {
       setCurrentJobId(jobs[0].id);
     }
 
+    const written = new Set<string>();
+    const bookKey = (path: string, id: string) => `${path}\0${id}`;
+
     // Use the shared translation runner
     const { runTranslationJobs } = await import("@/lib/services/translation-runner");
     try {
@@ -189,6 +194,7 @@ export function GuidebooksTab() {
             sourcePaths: job.sourcePaths,
             content: JSON.stringify(content)
           });
+          written.add(bookKey(job.targetPath, job.bookId));
         },
         onResult: addTranslationResult,
         onJobStart: async (job) => {
@@ -208,6 +214,14 @@ export function GuidebooksTab() {
         }
       });
     } finally {
+      if (written.size) {
+        setGuidebookTranslationTargets(useAppStore.getState().guidebookTranslationTargets.map(target =>
+          written.has(bookKey(target.path, target.id)) ? {
+            ...target,
+            availableLanguages: [...new Set([...(target.availableLanguages ?? []), targetLanguage])],
+            forceTranslationLanguage: undefined
+          } : target));
+      }
       setTranslating(false);
     }
   };
@@ -220,16 +234,14 @@ export function GuidebooksTab() {
       progressLabel="progress.translatingGuidebooks"
       noItemsSelectedError="errors.noGuidebooksSelected"
       noItemsFoundLabel="tables.noGuidebooksFound"
-      scanningForItemsLabel="tables.scanningForGuidebooks"
       filterPlaceholder="filters.filterGuidebooks"
       tableColumns={[
-        { key: "name", label: "tables.guidebookName" },
-        { key: "id", label: "tables.modId" },
+        { key: "name", label: "tables.guidebookName", className: "w-full max-w-0", render: (target) => <TargetName name={target.name} detail={`${target.id} · ${target.relativePath || target.path}`} /> },
         {
-          key: "relativePath",
-          label: "tables.path",
-          className: "truncate max-w-[300px]",
-          render: (target) => target.relativePath || target.path
+          key: "forceTranslation",
+          label: "tables.existingTranslation",
+          className: "whitespace-nowrap",
+          render: (target, { targetLanguage, updateTarget }) => <RetranslationControl target={target} targetLanguage={targetLanguage} updateTarget={updateTarget} disabled={isTranslating} hasExistingTranslation={hasExistingModTranslation} />
         }
       ]}
       config={config}

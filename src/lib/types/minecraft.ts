@@ -180,6 +180,7 @@ export interface TranslationResult {
   outputPath: string;
   /** Whether the translation was successful */
   success: boolean;
+  errorCode?: string;
   /** Session ID for backup integration (optional) */
   sessionId?: string;
   /** Whether to enable backup for this translation (optional) */

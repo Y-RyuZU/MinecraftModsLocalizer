@@ -52,6 +52,9 @@ pub struct LLMProviderConfig {
   pub base_url: Option<String>,
   /// Model to use
   pub model: Option<String>,
+  /// Whether the user picked the model instead of following the app default
+  #[serde(default)]
+  pub model_override: Option<bool>,
   /// Maximum number of retries on failure
   pub max_retries: u32,
   /// Custom prompt template
@@ -245,6 +248,7 @@ pub fn default_config() -> AppConfig {
       api_keys: ApiKeys::default(),
       base_url: None,
       model: Some("gpt-6-luna".to_string()),
+      model_override: Some(false),
       max_retries: 3,
       prompt_template: None,
       system_prompt: None,
