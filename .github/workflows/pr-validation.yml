@@ -182,6 +182,7 @@ jobs:
         uses: rustsec/audit-check@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+          working-directory: src-tauri
       
       - name: Run npm audit
         run: bun audit --audit-level=moderate || true
