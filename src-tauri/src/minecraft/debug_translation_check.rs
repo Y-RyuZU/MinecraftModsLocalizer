@@ -31,7 +31,7 @@ pub async fn debug_check_translation(mod_path: &str, mod_id: &str) {
     if let Ok(mut archive) = zip::ZipArchive::new(file) {
       for i in 0..archive.len() {
         if let Ok(file) = archive.by_index(i) {
-          let name = file.name();
+          let name = file.name().unwrap_or_default();
           if name.contains("/lang/") && (name.ends_with(".json") || name.ends_with(".lang")) {
             println!("  Found: {name}");
           }
@@ -77,7 +77,7 @@ pub async fn debug_mod_translation_check(mod_path: String, mod_id: String) -> Re
       let mut found_any = false;
       for i in 0..archive.len() {
         if let Ok(file) = archive.by_index(i) {
-          let name = file.name();
+          let name = file.name().unwrap_or_default();
           if name.contains("/lang/") && (name.ends_with(".json") || name.ends_with(".lang")) {
             output.push_str(&format!("  - {name}\n"));
             found_any = true;

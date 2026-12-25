@@ -182,7 +182,7 @@ fn get_available_languages(archive: &mut ZipArchive<File>) -> Result<Vec<String>
   let mut languages = HashSet::new();
   for index in 0..archive.len() {
     let file = archive.by_index(index)?;
-    let path = file.name();
+    let path = file.name()?;
     let parts: Vec<&str> = path.split('/').collect();
     let Some(lang_index) = parts.iter().position(|part| *part == "lang") else {
       continue;
@@ -229,7 +229,8 @@ fn get_available_languages_by_namespace_and_format(
   let mut languages: HashMap<String, HashMap<String, HashSet<String>>> = HashMap::new();
   for index in 0..archive.len() {
     let file = archive.by_index(index)?;
-    let mut parts = file.name().split('/');
+    let name = file.name()?;
+    let mut parts = name.split('/');
     if parts.position(|part| part == "assets").is_none() {
       continue;
     }
@@ -502,7 +503,7 @@ fn write_patchouli_translation(
   let mut original_archive = ZipArchive::new(File::open(jar_path)?)?;
   for index in 0..original_archive.len() {
     let entry = original_archive.by_index(index)?;
-    let name = entry.name().to_string();
+    let name = entry.name()?.to_string();
     if target_paths.contains(&name) || is_jar_signature_file(&name) {
       continue;
     }
@@ -511,7 +512,7 @@ fn write_patchouli_translation(
   for (target_path, localized_bytes) in localized_files {
     output_archive.start_file(
       target_path,
-      zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated),
+      zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated),
     )?;
     output_archive.write_all(&localized_bytes)?;
   }
@@ -739,7 +740,7 @@ fn extract_lang_files_from_archive(
   // Find all language files
   for i in 0..archive.len() {
     let mut file = archive.by_index(i)?;
-    let name = file.name().to_string();
+    let name = file.name()?.to_string();
 
     // Check if the file is a language file (.json or .lang)
     if name.contains("/lang/") && (name.ends_with(".json") || name.ends_with(".lang")) {
@@ -971,7 +972,7 @@ fn extract_patchouli_books_from_archive(archive: &mut ZipArchive<File>, _mod_id:
 
   for i in 0..archive.len() {
     let mut file = archive.by_index(i)?;
-    let name = file.name().to_string();
+    let name = file.name()?.to_string();
     if let Some(caps) = book_json_re.captures(&name) {
       let book_mod_id = caps.get(1).unwrap().as_str().to_string();
       let book_id = caps.get(2).unwrap().as_str().to_string();
@@ -1088,7 +1089,7 @@ mod patchouli_archive_tests {
   use std::io::{Read, Write};
   use std::path::PathBuf;
   use std::time::{SystemTime, UNIX_EPOCH};
-  use zip::write::FileOptions;
+  use zip::write::SimpleFileOptions;
   use zip::{ZipArchive, ZipWriter};
 
   const SOURCE_PATH: &str = "assets/demo/patchouli_books/guide/en_us/entries/start.json";
@@ -1117,7 +1118,7 @@ mod patchouli_archive_tests {
       ("META-INF/TEST.SF", "signature"),
       ("assets/demo/keep.txt", "keep"),
     ] {
-      writer.start_file(name, FileOptions::default()).unwrap();
+      writer.start_file(name, SimpleFileOptions::default()).unwrap();
       writer.write_all(content.as_bytes()).unwrap();
     }
     writer.finish().unwrap();
@@ -1129,7 +1130,7 @@ mod patchouli_archive_tests {
     let source = r#"{"text.owo.enabled":"Enabled","text.owo.component":[{"index":0},{"text":"Select one","color":"gray"},{"text":">","color":"gray"}]}"#;
     let mut writer = ZipWriter::new(File::create(&jar).unwrap());
     writer
-      .start_file("assets/owo/lang/en_us.json", FileOptions::default())
+      .start_file("assets/owo/lang/en_us.json", SimpleFileOptions::default())
       .unwrap();
     writer.write_all(source.as_bytes()).unwrap();
     writer.finish().unwrap();
@@ -1155,13 +1156,13 @@ mod patchouli_archive_tests {
     let (jar, root) = temp_jar();
     let mut writer = ZipWriter::new(File::create(&jar).unwrap());
     writer
-      .start_file("META-INF/neoforge.mods.toml", FileOptions::default())
+      .start_file("META-INF/neoforge.mods.toml", SimpleFileOptions::default())
       .unwrap();
     writer
       .write_all(b"[[mods]]\nmodId = \"ars_ocultas\"\ndisplayName = \"Ars Ocultas\"\nversion = \"2.6.1\"\n")
       .unwrap();
     writer
-      .start_file("META-INF/MANIFEST.MF", FileOptions::default())
+      .start_file("META-INF/MANIFEST.MF", SimpleFileOptions::default())
       .unwrap();
     writer.write_all(b"Manifest-Version: 1.0\n").unwrap();
     writer.finish().unwrap();
@@ -1189,7 +1190,7 @@ mod patchouli_archive_tests {
       ("assets/create_dragons_plus/lang/en_us.json", "{}"),
       ("assets/unrelated/lang/ja_jp.json", "{}"),
     ] {
-      writer.start_file(path, FileOptions::default()).unwrap();
+      writer.start_file(path, SimpleFileOptions::default()).unwrap();
       writer.write_all(content.as_bytes()).unwrap();
     }
     writer.finish().unwrap();
@@ -1217,7 +1218,7 @@ mod patchouli_archive_tests {
       ),
       ("assets/second/lang/en_us.json", r#"{"block.example":"Modern English"}"#),
     ] {
-      writer.start_file(path, FileOptions::default()).unwrap();
+      writer.start_file(path, SimpleFileOptions::default()).unwrap();
       writer.write_all(content.as_bytes()).unwrap();
     }
     writer.finish().unwrap();
@@ -1299,8 +1300,20 @@ mod patchouli_archive_tests {
     let backup = jar.with_file_name("fixture.jar.mml-original.bak");
     assert!(backup.exists());
     let mut archive = ZipArchive::new(File::open(&jar).unwrap()).unwrap();
-    assert_eq!(archive.file_names().filter(|name| *name == TARGET_PATH).count(), 1);
-    assert_eq!(archive.file_names().filter(|name| *name == TARGET_PATH_2).count(), 1);
+    assert_eq!(
+      archive
+        .file_names()
+        .filter(|name| name.as_deref().is_ok_and(|name| name == TARGET_PATH))
+        .count(),
+      1
+    );
+    assert_eq!(
+      archive
+        .file_names()
+        .filter(|name| name.as_deref().is_ok_and(|name| name == TARGET_PATH_2))
+        .count(),
+      1
+    );
     let source_after: serde_json::Value = serde_json::from_str(&read_zip_text(&mut archive, SOURCE_PATH)).unwrap();
     assert_eq!(source_after["name"], "Start");
     assert_eq!(source_after["pages"][0]["text"], "Nested page");
@@ -1358,7 +1371,7 @@ pub async fn check_mod_translation_exists(mod_path: &str, mod_id: &str, target_l
   // Check if either file exists in the archive
   for i in 0..archive.len() {
     if let Ok(file) = archive.by_index(i) {
-      let name = file.name();
+      let name = file.name().unwrap_or_default();
       if name == json_path || name == lang_path {
         return Ok(true);
       }
@@ -1522,7 +1535,7 @@ pub async fn check_guidebook_translation_exists(
   // Check if the translation file exists in the archive
   for i in 0..archive.len() {
     if let Ok(file) = archive.by_index(i) {
-      if file.name() == book_lang_path {
+      if file.name().is_ok_and(|name| name == book_lang_path) {
         return Ok(true);
       }
     }

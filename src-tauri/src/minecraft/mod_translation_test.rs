@@ -2,7 +2,7 @@ use super::*;
 use std::fs::File;
 use std::io::Write;
 use tempfile::TempDir;
-use zip::{write::FileOptions, ZipWriter};
+use zip::{write::SimpleFileOptions, ZipWriter};
 
 /// Create a mock mod JAR file with specified language files
 fn create_mock_mod_jar(
@@ -15,7 +15,7 @@ fn create_mock_mod_jar(
   let mut zip = ZipWriter::new(file);
 
   // Add mod metadata
-  let options = FileOptions::default().compression_method(zip::CompressionMethod::Stored);
+  let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
 
   // Add fabric.mod.json
   zip.start_file("fabric.mod.json", options)?;
@@ -188,7 +188,7 @@ async fn test_check_mod_translation_realistic_structure() {
   let jar_path = temp_dir.path().join(format!("{mod_id}.jar"));
   let file = File::create(&jar_path).unwrap();
   let mut zip = ZipWriter::new(file);
-  let options = FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+  let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
   // Add realistic mod structure
   // META-INF/
@@ -282,7 +282,7 @@ async fn test_check_mod_translation_performance() {
   let jar_path = temp_dir.path().join(format!("{mod_id}.jar"));
   let file = File::create(&jar_path).unwrap();
   let mut zip = ZipWriter::new(file);
-  let options = FileOptions::default().compression_method(zip::CompressionMethod::Stored);
+  let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
 
   // Add many files to simulate a large mod
   for i in 0..1000 {
@@ -326,7 +326,7 @@ async fn test_check_mod_translation_nested_jars() {
   let jar_path = temp_dir.path().join(format!("{mod_id}.jar"));
   let file = File::create(&jar_path).unwrap();
   let mut zip = ZipWriter::new(file);
-  let options = FileOptions::default().compression_method(zip::CompressionMethod::Stored);
+  let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
 
   // Add normal mod structure
   zip.start_file("fabric.mod.json", options).unwrap();

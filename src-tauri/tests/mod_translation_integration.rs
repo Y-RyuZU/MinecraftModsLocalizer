@@ -2,7 +2,7 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
-use zip::{write::FileOptions, ZipWriter};
+use zip::{write::SimpleFileOptions, ZipWriter};
 
 /// Helper to create a test mod JAR
 fn create_test_mod_jar(
@@ -14,7 +14,7 @@ fn create_test_mod_jar(
   let jar_path = dir.join(format!("{mod_id}-1.0.0.jar"));
   let file = File::create(&jar_path).unwrap();
   let mut zip = ZipWriter::new(file);
-  let options = FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+  let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
   // Add fabric.mod.json
   zip.start_file("fabric.mod.json", options).unwrap();
@@ -114,7 +114,7 @@ fn test_mod_translation_detection_integration() {
   let mod5_path = mods_dir.join("complexmod-1.0.0.jar");
   let file = File::create(&mod5_path).unwrap();
   let mut zip = ZipWriter::new(file);
-  let options = FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+  let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
   // Add various files that might confuse the detection
   zip.start_file("assets/complexmod/lang/en_us.json", options).unwrap();
@@ -165,7 +165,7 @@ fn test_edge_cases() {
   let edge1_path = mods_dir.join("emptymod-1.0.0.jar");
   let file = File::create(&edge1_path).unwrap();
   let mut zip = ZipWriter::new(file);
-  let options = FileOptions::default();
+  let options = SimpleFileOptions::default();
 
   zip.start_file("assets/emptymod/lang/ja_jp.json", options).unwrap();
   zip.write_all(b"{}").unwrap(); // Empty JSON
