@@ -1128,7 +1128,7 @@ mod output_format_tests {
     for (index, format) in [6, 9, 9, 15, 15, 97].iter().enumerate() {
       let mut jar = zip::ZipWriter::new(fs::File::create(mods.join(format!("{index}.jar"))).unwrap());
       jar
-        .start_file("pack.mcmeta", zip::write::FileOptions::default())
+        .start_file("pack.mcmeta", zip::write::SimpleFileOptions::default())
         .unwrap();
       write!(jar, r#"{{"pack":{{"pack_format":{format}}}}}"#).unwrap();
       jar.finish().unwrap();
